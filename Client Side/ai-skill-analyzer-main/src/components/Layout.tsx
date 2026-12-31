@@ -29,6 +29,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           </button>
           <div className="nav-links">
             <NavLink to="/upload" className="nav-link">Check a resume</NavLink>
+            <NavLink to="/agents" className="nav-link">Agent review</NavLink>
             <NavLink to="/buildcv" className="nav-link">Build a resume</NavLink>
           </div>
           <div className="nav-end"><a className="btn btn-ghost btn-sm" href={`${MAIN_APP}/dashboard`}>My applications</a></div>

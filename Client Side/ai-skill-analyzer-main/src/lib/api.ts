@@ -14,6 +14,20 @@ export type Analysis = {
   } | null;
 };
 
+export type AgentStep = { agent: string; tool: string; ms: number; summary: string };
+
+/** Mirrors result() in "Client Side/backend/agents.py". */
+export type AgentRun = {
+  score: number;
+  explanation: string;
+  fairness: { fair: boolean; score: number; score_without_personal_details: number; removed: string[] };
+  gaps: Array<{ name: string; required: boolean; listed_only: boolean; points: number }>;
+  courses: Array<{ skill: string; links: Array<{ label: string; url: string }> }>;
+  interview: { questions: Array<{ topic: string; question: string; reason: string }>; written_by: string };
+  review: { approved: boolean; problems: string[] };
+  trace: AgentStep[];
+};
+
 export type Resume = {
   personalInfo: { name: string; email: string; phone: string; location: string; linkedin: string; github: string; website: string };
   summary: string;
@@ -59,6 +73,25 @@ function fileForm(file: File, fields: Record<string, string> = {}) {
 
 export const analyzeResume = async (file: File, jobDescription: string): Promise<Analysis> =>
   (await request("/analyze-resume", fileForm(file, { job_description: jobDescription }))).json();
+
+/** The server sends one line of JSON as each agent finishes, then the result. */
+export async function runAgents(file: File, jobDescription: string, onStep: (step: AgentStep) => void): Promise<AgentRun> {
+  const response = await request("/agents/run", fileForm(file, { job_description: jobDescription }));
+  const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  let rest = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    const lines = (rest + (value ?? "")).split("\n");
+    rest = lines.pop()!;
+    for (const line of lines) {
+      const event = JSON.parse(line);
+      if (event.step) onStep(event.step);
+      if (event.result) return event.result;
+      if (event.error) throw new Error(event.error);
+    }
+    if (done) throw new Error("The connection dropped before the agents finished. Please try again.");
+  }
+}
 
 export const readJobLink = async (url: string): Promise<{ title: string; description: string }> =>
   (await request("/extract-job", json({ url }))).json();

@@ -1,4 +1,6 @@
 """ELEVATR resume tools API: checks a resume against a job, and builds one."""
+import contextlib
+import json
 import logging
 import os
 import re
@@ -16,10 +18,12 @@ load_dotenv(os.path.join(HERE, "..", "..", ".env.local"))
 
 from fastapi import FastAPI, Form, Request, UploadFile  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import JSONResponse, Response  # noqa: E402
+from fastapi.responses import JSONResponse, Response, StreamingResponse  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 
+import agents  # noqa: E402
 import analysis  # noqa: E402
+import mcp_server  # noqa: E402
 from job_link import LinkError, read_job_link  # noqa: E402
 from parser import UnreadableFile, parse_resume  # noqa: E402
 from render import TEMPLATES, build_resume  # noqa: E402
@@ -28,11 +32,21 @@ from report import build_report  # noqa: E402
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("resume-api")
 
-app = FastAPI(title="ELEVATR resume tools")
+mcp_app = mcp_server.http_app()
+
+
+@contextlib.asynccontextmanager
+async def lifespan(_app):
+    async with mcp_server.server.session_manager.run():
+        yield
+
+
+app = FastAPI(title="ELEVATR resume tools", lifespan=lifespan)
+app.router.routes.extend(mcp_app.routes)  # MCP over HTTP, at /mcp
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 RATE_WINDOW_SECONDS = 60
-RATE_LIMITS = {"/analyze-resume": 10, "/extract-job": 10, "/upload_resume": 20, "/generate_resume": 40, "/export-pdf": 20, "/chat": 20}
+RATE_LIMITS = {"/analyze-resume": 10, "/extract-job": 10, "/upload_resume": 20, "/generate_resume": 40, "/export-pdf": 20, "/chat": 20, "/agents/run": 6, "/mcp": 120}
 _calls: dict = {}
 
 app.add_middleware(
@@ -119,6 +133,29 @@ def analyze_resume(file: UploadFile, job_description: str = Form(...)):
         return analysis.analyze(file.file.read(), job_description)
     except analysis.UnreadableResume as exc:
         return problem(str(exc), 422)
+
+
+@app.post("/agents/run")
+def run_agents(file: UploadFile, job_description: str = Form(...)):
+    """Runs the hiring workflow. Sends one line of JSON as each agent finishes, then the result."""
+    job_description = job_description.strip()[: mcp_server.MAX_JOB]
+    if len(job_description) < 40:
+        return problem("Paste the full job description, so there's something to compare with.")
+    try:
+        resume_text = analysis.read_pdf(file.file.read())[0][: mcp_server.MAX_RESUME]
+    except analysis.UnreadableResume as exc:
+        return problem(str(exc), 422)
+
+    async def lines():
+        try:
+            async for event in agents.stream(resume_text, job_description):
+                yield json.dumps(event) + "\n"
+        except Exception as exc:
+            logger.error("The agents stopped", exc_info=exc)
+            yield json.dumps({"error": "The agents stopped before they finished. Please try again."}) + "\n"
+
+    # Without no-transform, a proxy may hold the lines back and send them all at the end.
+    return StreamingResponse(lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"})
 
 
 class Report(BaseModel):

@@ -10,7 +10,10 @@ details summary { cursor: pointer; font-weight: 600; }
 .nudge { margin-top: 5px; color: var(--amber-ink); }
 .rewrite { padding-bottom: 16px; border-bottom: 1px solid var(--line); } .rewrite p + p, .rewrite > div { margin-top: 6px; }
 .rows .soft { margin-top: 5px; font-size: 0.94rem; }
-.notice { margin-bottom: 20px; }
+.notice { margin-bottom: 20px; } .notice-below { margin-top: 16px; }
+.agent-run { margin: 0 0 40px; } .tool-form + .agent-run { margin-top: 40px; } .agent-run h2 { margin-bottom: 16px; }
+.steps li > p { margin-top: 5px; } .steps code { color: var(--ink-3); font-size: 0.86rem; overflow-wrap: anywhere; text-align: right; }
+.course { display: inline-block; margin: 8px 16px 0 0; font-size: 0.94rem; }
 
 .builder { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
 .builder .preview { position: sticky; top: calc(var(--nav) + 20px); display: flex; flex-direction: column; gap: 12px; }
