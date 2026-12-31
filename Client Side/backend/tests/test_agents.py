@@ -57,7 +57,7 @@ def test_a_name_that_is_also_a_skill_earns_nothing():
     asha, ruby = run("Asha Rao\n" + BODY), run("Ruby Sharma\n" + BODY)
     assert ruby["score"] == asha["score"]
     assert not ruby["fairness"]["fair"] and ruby["fairness"]["score"] > ruby["score"]
-    assert [step["agent"] for step in ruby["trace"]] == ["Evaluator", "Fairness checker", *ORDER]
+    assert [step["agent"] for step in ruby["trace"]] == ["Evaluator", "Fairness checker", "Evaluator", *ORDER[2:]]
     assert "Ruby" in [item["name"] for item in ruby["evaluation"]["missing"]]
 
 
@@ -106,6 +106,17 @@ def test_personal_details_are_removed_and_work_is_kept():
     text, removed = mcp_server.anonymise("Asha Rao\n" + BODY)
     assert not any(word in text for word in ("Asha", "Female", "@", "98200"))
     assert "Built the claims API in Python" in text and removed == ["email", "gender", "name", "phone"]
+
+
+def test_a_heading_is_not_mistaken_for_a_name():
+    text, removed = mcp_server.anonymise("Experience\nBackend Engineer, Acme, Jan 2022 - Present\nBuilt the claims API in Python")
+    assert text.startswith("Experience") and removed == []
+
+
+def test_a_short_resume_is_only_corrected_once():
+    done = run("Ruby Sharma\nruby@mail.example\n\nExperience\nBackend Engineer, Acme, Jan 2022 - Present\nBuilt the claims API in Python, handling 40000 requests a day\n\nSkills\nPython, Docker")
+    assert [step["agent"] for step in done["trace"]].count("Fairness checker") == 1
+    assert done["score"] == done["fairness"]["score_without_personal_details"]
 
 
 def test_tools_refuse_bad_input():

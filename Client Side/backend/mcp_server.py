@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 import analysis
 from render import TEMPLATES
-from screening import find_skills, screen
+from screening import find_skills, heading_text, screen, section_of
 
 logger = logging.getLogger("resume-api")
 
@@ -69,8 +69,8 @@ def anonymise(text):
     for line in text.splitlines():
         stripped = line.strip()
         first, seen_first = bool(stripped) and not seen_first, seen_first or bool(stripped)
-        # A resume opens with the person's name: a short line with no digits or punctuation.
-        if first and len(stripped.split()) <= 5 and re.fullmatch(r"[^\W\d_]+(?:[ .'’-]+[^\W\d_]+)*\.?", stripped):
+        # A resume opens with the person's name: a short line with no digits or punctuation, that isn't a heading.
+        if first and not section_of(heading_text(stripped)) and len(stripped.split()) <= 5 and re.fullmatch(r"[^\W\d_]+(?:[ .'’-]+[^\W\d_]+)*\.?", stripped):
             removed.append("name")
         elif PERSONAL_LINE.match(stripped):
             removed.append(re.split(r"[:\-–]", stripped, maxsplit=1)[0].strip(" •*").lower())

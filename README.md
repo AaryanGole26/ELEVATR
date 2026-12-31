@@ -43,11 +43,13 @@ flowchart LR
 | Agent | MCP tool | What it does |
 |---|---|---|
 | Evaluator | `evaluate_resume` | Scores the resume, with the line behind every match |
-| Fairness checker | `check_fairness` | Scores it again without the name, contact details and personal facts. If the score moves, the evaluator starts again without them |
+| Fairness checker | `check_fairness` | Scores it again without the name, contact details and personal facts. If the score moves, the evaluator scores it again without them |
 | Skill-gap analyst | `find_skill_gaps` | Lists what's missing, and measures how many points each skill would add |
 | Course recommender | `recommend_courses` | Links to places to learn each missing skill |
 | Interview planner | `plan_interview` | Writes questions with Gemini, or from templates without it |
 | Reviewer | `review_plan` | Checks that the evidence is real, the required gaps are covered and no question is off limits. Problems go back to the planner once |
+
+![The agent review page, listing what each agent did and the tool it used](docs/screenshots/agents.webp)
 
 Every step is kept in a trace, so you can see how a result came about. Try it under **Agent review** in the [resume tools](https://elevatr-iota.vercel.app/tools#/agents). The code is in `Client Side/backend/mcp_server.py` and `agents.py`.
 

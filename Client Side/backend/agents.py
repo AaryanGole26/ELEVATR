@@ -1,11 +1,11 @@
 """The hiring workflow: a LangGraph graph whose agents talk only through MCP.
 
-    evaluator -> fairness -> gaps -> courses   -> reviewer -> done
-        ^___________|          \\--> interviewer -^  |
-                                        ^____________|
+    evaluator -> fairness -> gap finder -> course finder -> interviewer -> reviewer -> done
+        ^___________|                                            ^____________|
 
-Two arrows go backwards. If personal details move the score, the evaluator starts again without
-them. If the reviewer finds a problem, the interviewer gets its notes and tries once more.
+Two arrows go backwards. If personal details move the score, the evaluator scores the resume again
+without them, and then goes straight to the gaps. If the reviewer finds a problem, the interviewer
+gets its notes and tries once more.
 
 Agents never call each other or the scoring code. Each one calls a tool on the MCP server and writes
 the answer to the shared state, and every call is kept in the trace. That is what makes a result explainable.
@@ -70,10 +70,7 @@ def build(client):
             "Hiding the name and personal details changed nothing" if found["fair"]
             else f"Personal details moved the score from {found['score_without_personal_details']} to {found['score']}, so it goes back to be scored without them")
         blind_text = answer.pop("anonymised_text")
-        if answer["fair"]:
-            # Keep the first finding if this is the second pass: it's the reason the score was redone.
-            return {"trace": trace, **({} if state.get("blind") else {"fairness": answer})}
-        return {"fairness": answer, "resume_text": blind_text, "blind": True, "trace": trace}
+        return {"fairness": answer, "trace": trace, **({} if answer["fair"] else {"resume_text": blind_text, "blind": True})}
 
     async def gap_finder(state: State) -> Any:
         answer, trace = await use("Skill-gap analyst", "find_skill_gaps", inputs(state), lambda found:
@@ -102,9 +99,9 @@ def build(client):
     for name, step in (("evaluator", evaluator), ("fairness", fairness), ("gap_finder", gap_finder), ("course_finder", course_finder), ("interviewer", interviewer), ("reviewer", reviewer)):
         graph.add_node(name, step)
     graph.add_edge(START, "evaluator")
-    graph.add_edge("evaluator", "fairness")
-    # Once it's scored without personal details, there is nothing left to hide, so this happens once at most.
-    graph.add_conditional_edges("fairness", lambda state: "evaluator" if state.get("blind") and len(state["trace"]) == 2 else "gap_finder", ["evaluator", "gap_finder"])
+    # Once it's scored without personal details, there is nothing left to hide or check again.
+    graph.add_conditional_edges("evaluator", lambda state: "gap_finder" if state.get("blind") else "fairness", ["fairness", "gap_finder"])
+    graph.add_conditional_edges("fairness", lambda state: "evaluator" if state.get("blind") else "gap_finder", ["evaluator", "gap_finder"])
     graph.add_edge("gap_finder", "course_finder")
     graph.add_edge("course_finder", "interviewer")
     graph.add_edge("interviewer", "reviewer")
