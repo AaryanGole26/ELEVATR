@@ -13,6 +13,7 @@
     "start-all": "node scripts/start-all.js",
     "sync:shared": "node scripts/sync-shared.js",
     "db:apply": "node scripts/db-apply.js",
+    "secrets": "node scripts/copy-secrets.js",
     "test": "npm run sync:shared -- --check && npm run test:unit && npm run test:service && npm run test:resume",
     "test:unit": "tsx --test tests/unit/core.test.ts",
     "test:service": "node scripts/python.js -m pytest ai-video-interviewer/tests -q",

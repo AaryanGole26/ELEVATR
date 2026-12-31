@@ -98,6 +98,8 @@ This suits a portfolio or a demo. Vercel's free plan doesn't allow commercial us
 | `NEXT_PUBLIC_CLIENT_SIDE_BACKEND_URL` | The resume API's Render address |
 | `GOOGLE_API_KEY`, `GROQ_API_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD` | As in `.env.local` |
 
+`npm run secrets -- vercel` (or `room`, or `resume`) copies the secret values a service needs from `.env.local` to your clipboard. Paste them into its environment settings: Vercel and Render both accept the whole block at once.
+
 On Render, `NEXT_PUBLIC_APP_URL` and `RESUME_API_ALLOWED_ORIGINS` are both the site's address.
 
 Free services sleep when nobody uses them. The site wakes the interview room when a candidate opens their link, but the first visit can still take about a minute.
