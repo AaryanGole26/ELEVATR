@@ -214,11 +214,16 @@ async def run_hiring_workflow(resume_text: ResumeText, job_description: JobText)
 
 
 def http_app():
-    """The same server over HTTP, at /mcp. Only answers to its own address, so a web page can't reach it through someone's browser."""
-    hosts = ["localhost:*", "127.0.0.1:*", *filter(None, [os.environ.get("RENDER_EXTERNAL_HOSTNAME")])]
+    """The same server over HTTP, at /mcp. Only answers to its own address and pages, so other websites can't reach it through someone's browser."""
+    public = list(filter(None, [os.environ.get("RENDER_EXTERNAL_HOSTNAME")]))
     return server.streamable_http_app(
         stateless_http=True, json_response=True,
-        transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=hosts),
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=["localhost:*", "127.0.0.1:*", *public],
+            # Browser-based clients also say which page they're on.
+            allowed_origins=["http://localhost:*", "http://127.0.0.1:*", *(f"https://{host}" for host in public)],
+        ),
     )
 
 

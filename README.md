@@ -29,7 +29,7 @@ The resume API also hosts the hiring agents and their MCP server, described next
 
 ## The agents and their MCP server
 
-Six agents review a resume together. [LangGraph](https://langchain-ai.github.io/langgraph/) decides who works next, and the agents do everything through tools on Elevatr's own [MCP](https://modelcontextprotocol.io) server. This follows the design in our paper, [Towards Explainable Agentic Intelligence: A LangGraph-MCP Hybrid Framework for Scalable, Fair, and Self-Improving Multi-Agent Systems](https://ieeexplore.ieee.org/abstract/document/11467510/) (IEEE IC3ET, 2026).
+Six agents review a resume together. [LangGraph](https://langchain-ai.github.io/langgraph/) decides who works next, and the agents do everything through tools on Elevatr's own [MCP](https://modelcontextprotocol.io) server. This is based on the approach in our paper, [Towards Explainable Agentic Intelligence: A LangGraph-MCP Hybrid Framework for Scalable, Fair, and Self-Improving Multi-Agent Systems](https://ieeexplore.ieee.org/abstract/document/11467510/) (IEEE IC3ET, 2026).
 
 ```mermaid
 flowchart LR

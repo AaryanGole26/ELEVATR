@@ -1,6 +1,7 @@
 """The agents and the MCP server they work through. No network and no AI."""
 import json
 import os
+import subprocess
 import sys
 
 import anyio
@@ -131,8 +132,23 @@ def test_other_programs_can_use_the_server_over_http(client):
     assert len(answer["structuredContent"]["trace"]) == 6
 
 
-def test_a_web_page_cannot_reach_a_local_server_under_another_name(client):
+def test_browser_clients_work_but_other_websites_are_refused(client):
+    assert rpc(client, "tools/list", Origin="http://localhost:6274").status_code == 200
+    assert rpc(client, "tools/list", Origin="https://attacker.example").status_code == 403
     assert rpc(client, "tools/list", Host="attacker.example").status_code == 421
+
+
+def test_the_public_address_is_allowed_once_hosted():
+    check = """
+import os; os.environ["RENDER_EXTERNAL_HOSTNAME"] = "elevatr.example"
+import main
+from fastapi.testclient import TestClient
+with TestClient(main.app, base_url="https://elevatr.example") as client:
+    reply = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}, headers={"Accept": "application/json, text/event-stream", "Origin": "https://elevatr.example"})
+    print(reply.status_code)
+"""
+    done = subprocess.run([sys.executable, "-c", check], cwd=BACKEND, capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == "200", done.stderr
 
 
 def test_the_page_gets_each_step_and_then_the_result(client):
