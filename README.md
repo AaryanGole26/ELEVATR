@@ -2,6 +2,16 @@
 
 A hiring platform that screens resumes against the job, books and runs the first interview with an AI interviewer, and gives the recruiter the evidence behind every score. Candidates get free tools to check and build their resume.
 
+**[Open the live site](https://elevatr-iota.vercel.app)**. It runs on free hosting, so the first interview or resume check of the day can take about a minute to wake up. Please use a sample resume.
+
+![The Elevatr home page, showing the five stages from applied to selected](docs/screenshots/home.webp)
+
+| Every match shows the line behind it | Every interview score has its evidence |
+|---|---|
+| ![A candidate's match score of 83, with the resume line that proves each skill](docs/screenshots/resume-match.webp) | ![An interview score of 78, broken into four areas with quotes](docs/screenshots/interview-score.webp) |
+
+The people in these screenshots are made up.
+
 Built at VCET by Ayush Mayekar, Aaryan Gole, Dnyanesh Panchal, Vaibhav Narute, Tejashree Karekar and Charmi Jani.
 
 ## How it fits together
