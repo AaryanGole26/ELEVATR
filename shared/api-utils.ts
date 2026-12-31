@@ -17,6 +17,17 @@ export function apiResponse(success: boolean, data?: unknown, message?: string, 
   );
 }
 
+/** Private files are sent by the app itself, after its own access check, and never cached by anything in between. */
+export function pdfResponse(content: Buffer, name: string) {
+  return new Response(new Uint8Array(content), {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Disposition": `inline; filename="${name.replace(/[^\w .()-]/g, "_")}"`,
+      "Cache-Control": "private, no-store"
+    }
+  });
+}
+
 const GENERIC_ERROR = "Something went wrong on our side. Please try again.";
 
 /**

@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { Bot, Send, X } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { X } from 'lucide-react';
 import { useAuth } from '@/shared/auth-context';
 import { fetchJson } from '@/shared/components/ui';
-import './Chatbot.css';
 
 type Message = { role: 'user' | 'assistant'; content: string };
 
@@ -21,6 +21,7 @@ function readHistory(key: string): Message[] | null {
 }
 
 export default function Chatbot() {
+  const pathname = usePathname();
   const { user, role, loading } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -28,7 +29,8 @@ export default function Chatbot() {
   const [sending, setSending] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
-  const visible = !loading && !!user;
+  // Kept off the interview pages: it would sit over the controls, and help isn't allowed there.
+  const visible = !loading && !!user && !/^\/(video-)?interview\//.test(pathname);
   const historyKey = user ? `neuro_history_${user.id}` : '';
 
   useEffect(() => {
@@ -37,7 +39,9 @@ export default function Chatbot() {
       readHistory(historyKey) ?? [
         {
           role: 'assistant',
-          content: `Hi! I'm Neuro, your AI assistant. How can I help with your ${role === 'hr' ? 'hiring pipelines' : 'resume and applications'} today?`
+          content: role === 'hr'
+            ? 'Ask me about your pipelines, or how anything here works.'
+            : 'Ask me where your applications stand, or how the interview works.'
         }
       ]
     );
@@ -87,41 +91,27 @@ export default function Chatbot() {
 
   if (!isOpen) {
     return (
-      <div className="neuro">
-        <button type="button" className="neuro-toggle" onClick={() => setIsOpen(true)} aria-label="Open Neuro assistant">
-          <Bot size={26} aria-hidden="true" />
-        </button>
+      <div className="assist">
+        <button type="button" className="btn" onClick={() => setIsOpen(true)}>Ask Neuro</button>
       </div>
     );
   }
 
   return (
-    <div className="neuro">
-      <section className="neuro-window" aria-label="Neuro assistant">
-        <header className="neuro-header">
-          <h3><Bot size={18} aria-hidden="true" /> Neuro</h3>
-          <button type="button" className="modal-close" onClick={() => setIsOpen(false)} aria-label="Close assistant">
-            <X size={16} aria-hidden="true" />
-          </button>
+    <div className="assist">
+      <section className="assist-panel" aria-label="Neuro assistant">
+        <header className="assist-head">
+          <h3>Neuro</h3>
+          <button type="button" className="icon-btn" onClick={() => setIsOpen(false)} aria-label="Close assistant"><X size={18} aria-hidden="true" /></button>
         </header>
-
-        <div className="neuro-messages" aria-live="polite">
-          {messages.map((message, index) => (
-            <div key={index} className={`neuro-msg neuro-msg-${message.role}`}>{message.content}</div>
-          ))}
-          {sending && (
-            <div className="neuro-msg neuro-msg-assistant neuro-typing" aria-label="Neuro is typing">
-              <span /><span /><span />
-            </div>
-          )}
+        <div className="assist-log" aria-live="polite">
+          {messages.map((message, index) => <p key={index} className={message.role === 'user' ? 'mine' : undefined}>{message.content}</p>)}
+          {sending && <p className="soft">Thinking</p>}
           <div ref={endRef} />
         </div>
-
-        <form className="neuro-input" onSubmit={send}>
-          <input type="text" aria-label="Message Neuro" placeholder="Ask Neuro..." value={input} onChange={(e) => setInput(e.target.value)} maxLength={4000} disabled={sending} />
-          <button type="submit" className="btn" aria-label="Send message" disabled={!input.trim() || sending}>
-            <Send size={15} aria-hidden="true" />
-          </button>
+        <form className="assist-form" onSubmit={send}>
+          <input type="text" aria-label="Message Neuro" placeholder="Type a question" value={input} onChange={(e) => setInput(e.target.value)} maxLength={4000} disabled={sending} />
+          <button type="submit" className="btn" disabled={!input.trim() || sending}>Send</button>
         </form>
       </section>
     </div>

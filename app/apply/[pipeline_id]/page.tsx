@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { CheckCircle2, FileUp } from "lucide-react";
+import { useParams } from "next/navigation";
+import { FileUp } from "lucide-react";
 import { AuthGuard } from "@/shared/components/AuthGuard";
-import { Alert, LoadingState, fetchJson } from "@/shared/components/ui";
+import { Alert, Loading, Notice, errorText, fetchJson } from "@/shared/components/ui";
 import { useAuth } from "@/shared/auth-context";
+import { MAX_RESUME_BYTES, MAX_RESUME_LABEL } from "@/shared/limits";
 
-const MAX_BYTES = 5 * 1024 * 1024;
 
 type Opportunity = { id: string; title: string; jd_text: string; tags: string[] | null; is_active: boolean; applied: boolean };
 
@@ -22,7 +22,6 @@ export default function ApplyPage() {
 
 function ApplyContent() {
   const params = useParams();
-  const router = useRouter();
   const { user } = useAuth();
   const pipelineId = params.pipeline_id as string;
 
@@ -37,15 +36,15 @@ function ApplyContent() {
   useEffect(() => {
     fetchJson<{ opportunity: Opportunity }>(`/api/opportunities/${pipelineId}`)
       .then((data) => setOpportunity(data.opportunity))
-      .catch((err) => setLoadError(err instanceof Error ? err.message : "Failed to load this position."))
+      .catch((err) => setLoadError(errorText(err)))
       .finally(() => setLoading(false));
   }, [pipelineId]);
 
   const selectFile = (selected: File | null) => {
     setFormError("");
-    if (selected && selected.size > MAX_BYTES) {
+    if (selected && selected.size > MAX_RESUME_BYTES) {
       setFile(null);
-      setFormError("That file is larger than 5MB. Please choose a smaller PDF.");
+      setFormError(`That file is larger than ${MAX_RESUME_LABEL}. Please choose a smaller PDF.`);
       return;
     }
     setFile(selected);
@@ -64,89 +63,70 @@ function ApplyContent() {
       const data = await fetchJson<{ status: string }>("/api/applications", { method: "POST", body });
       setResult(data);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Failed to submit your application.");
+      setFormError(errorText(err));
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading) return <LoadingState label="Loading position..." />;
+  if (loading) return <div className="shell"><Loading label="Loading this role" /></div>;
+
+  const back = <Link className="btn" href="/dashboard">Go to my applications</Link>;
 
   if (loadError || !opportunity) {
-    return (
-      <div className="focus-page page-enter">
-        <div className="card focus-card center">
-          <h1>Can&apos;t open this position</h1>
-          <p className="form-subtitle">{loadError || "This position is unavailable."}</p>
-          <Link className="btn" href="/dashboard">Back to dashboard</Link>
-        </div>
-      </div>
-    );
+    return <div className="shell"><Notice title="This role isn't available" action={back}><p>{loadError}</p></Notice></div>;
   }
 
   if (result) {
     return (
-      <div className="focus-page page-enter">
-        <div className="card focus-card center">
-          <div className="status-icon status-icon-ok"><CheckCircle2 size={26} aria-hidden="true" /></div>
-          <h1>Application submitted</h1>
-          <p className="form-subtitle">
-            Your resume for {opportunity.title} has been received and screened. You can follow its progress on your dashboard, and we&apos;ll email you about next steps.
-          </p>
-          <button type="button" className="btn" onClick={() => router.push("/dashboard")}>Go to dashboard</button>
-        </div>
+      <div className="shell">
+        <Notice title="Application sent" action={back}>
+          <p>The hiring team for {opportunity.title} has your resume. We&apos;ll email you when there&apos;s news, and you can follow it from your applications page.</p>
+        </Notice>
       </div>
     );
   }
 
   const unavailable = opportunity.applied
-    ? "You've already applied to this position."
-    : !opportunity.is_active
-      ? "This position is no longer accepting applications."
-      : "";
+    ? "You've already applied for this role."
+    : !opportunity.is_active ? "This role has stopped taking applications." : "";
 
   return (
-    <div className="focus-page page-enter">
-      <div className="card focus-card focus-card-wide">
-        <h1>{opportunity.title}</h1>
-        {!!opportunity.tags?.length && (
-          <div className="tags mb">{opportunity.tags.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>
-        )}
+    <div className="shell">
+      <div className="page-head">
+        <div>
+          <Link className="back" href="/dashboard">My applications</Link>
+          <h1>{opportunity.title}</h1>
+          {!!opportunity.tags?.length && <p>{opportunity.tags.join(", ")}</p>}
+        </div>
+      </div>
 
-        <h3>Job description</h3>
-        <div className="scroll-panel mb">{opportunity.jd_text}</div>
+      <div className="split-main">
+        <section className="panel panel-body">
+          <h2 style={{ marginBottom: 12 }}>About the role</h2>
+          <p style={{ whiteSpace: "pre-wrap", maxWidth: "72ch" }} className="break">{opportunity.jd_text}</p>
+        </section>
 
-        {unavailable ? (
-          <>
-            <Alert kind="info">{unavailable}</Alert>
-            <Link className="btn btn-secondary" href="/dashboard">Back to dashboard</Link>
-          </>
-        ) : (
-          <form onSubmit={handleSubmit} className="form">
-            {formError && <Alert>{formError}</Alert>}
-            <p className="muted" style={{ margin: 0 }}>Applying as <strong>{user?.email}</strong></p>
-
-            <div className="form-group">
-              <span className="form-label">Your resume</span>
-              <label className="file-drop">
+        <section className="panel panel-body stack">
+          <h2>Apply</h2>
+          {unavailable ? (
+            <><Alert kind="info">{unavailable}</Alert><div>{back}</div></>
+          ) : (
+            <form onSubmit={handleSubmit} className="form">
+              {formError && <Alert>{formError}</Alert>}
+              <p className="soft">Applying as <span className="break">{user?.email}</span></p>
+              <label className="drop">
                 <input type="file" accept="application/pdf,.pdf" aria-label="Upload your resume as a PDF" onChange={(e) => selectFile(e.target.files?.[0] || null)} disabled={submitting} />
                 <FileUp size={26} aria-hidden="true" />
-                {file ? (
-                  <span><strong>{file.name}</strong><br /><small>{(file.size / 1024).toFixed(0)} KB · choose another file to replace it</small></span>
-                ) : (
-                  <span><strong>Choose a PDF</strong><br /><small>Text-based PDF, up to 5MB</small></span>
-                )}
+                {file
+                  ? <span><strong>{file.name}</strong><small>{(file.size / 1024).toFixed(0)} KB. Choose again to replace it.</small></span>
+                  : <span><strong>Add your resume</strong><small>PDF with selectable text, up to {MAX_RESUME_LABEL}</small></span>}
               </label>
-            </div>
-
-            <div className="actions">
-              <button type="submit" className="btn" disabled={submitting || !file}>
-                {submitting ? "Submitting..." : "Submit application"}
-              </button>
-              <Link className="btn btn-secondary" href="/dashboard">Cancel</Link>
-            </div>
-          </form>
-        )}
+              <button type="submit" className="btn btn-block" disabled={submitting || !file}>{submitting ? "Sending" : "Send application"}</button>
+              <small>Your resume is compared with the job description automatically. The recruiter sees the result and decides.</small>
+            </form>
+          )}
+        </section>
       </div>
     </div>
   );

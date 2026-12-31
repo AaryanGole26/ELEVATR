@@ -1,207 +1,111 @@
-# ELEVATR — AI Hiring Platform
+# Elevatr
 
-> Unified AI-powered platform for resume analysis, resume building, JD-driven pipeline creation, secure video interviews, and generated HR/candidate reports.
+A hiring platform that screens resumes against the job, books and runs the first interview with an AI interviewer, and gives the recruiter the evidence behind every score. Candidates get free tools to check and build their resume.
 
-**Team:** Ayush Mayekar · Aaryan Gole · Dnyanesh Panchal · Vaibhav Narute · Tejashree Karekar · Charmi Jani — VCET  
-**Core stack:** Next.js · Vite/React · FastAPI · Flask · TypeScript · Python · Supabase · Google Gemini
+Built at VCET by Ayush Mayekar, Aaryan Gole, Dnyanesh Panchal, Vaibhav Narute, Tejashree Karekar and Charmi Jani.
 
-## What ELEVATR Does
+## How it fits together
 
-ELEVATR connects candidate tools, HR workflows, interview automation, and PDF reporting into one system.
+| Service | Folder | Port | Stack |
+|---|---|---|---|
+| Main app and API | `app/`, `shared/`, `ai/` | 3000 | Next.js 16, React 19, Postgres, Better Auth |
+| Interview room | `ai-video-interviewer/` | 5001 | Flask |
+| Resume API | `Client Side/backend/` | 8000 | FastAPI, PyMuPDF, ReportLab |
+| Resume tools | `Client Side/ai-skill-analyzer-main/` | 8080 | Vite, React |
 
-| Module | Purpose | Main Stack |
-|---|---|---|
-| Candidate portal | View opportunities, apply to roles, track status, and open interview links | Next.js App Router, React, Supabase, TypeScript |
-| HR dashboard | Create and manage job pipelines, review candidates, send interview invitations, and view analytics | Next.js App Router, Supabase, TypeScript, server API routes |
-| Resume analysis | Parse resumes, compare against JDs, score matches, surface skill gaps, and generate feedback | Vite/React, FastAPI, Gemini, PyMuPDF, PyPDF2, spaCy, scikit-learn |
-| Resume builder | Build and export CVs from templates and candidate data | Vite/React, FastAPI, LaTeX templates, reportlab |
-| Job pipeline creation | Create JD-based pipelines, shortlist candidates, and feed interview scheduling | Next.js API routes, Supabase tables, Zod validation |
-| Video interview | Run secure, proctored AI interviews from a one-time link, with speech input and output | Flask, Gemini, gTTS, SpeechRecognition, FFmpeg |
-| Reports | Generate HR and candidate PDFs for resume analysis and interview results, served through access-checked links | pdf-lib, reportlab |
+Everything is kept in one Postgres database: accounts, applications, interviews and files. The tables are in `db/schema.sql`.
 
-## Tech Stack By Module
+`Client Side/mcp-server/` is optional. It lets an MCP client use the resume tools.
 
-### 1. Candidate Portal
-- Built with Next.js 14, React 18, and TypeScript.
-- Uses Supabase auth/session handling for login, signup, and protected routes.
-- Candidate dashboard reads opportunities and application status from API routes.
+**Screening** is plain code, not a language model, so the same resume always gets the same score. It lives in `ai/screening/resumeAnalyzer.ts` and `Client Side/backend/screening.py`, and both are tested against `tests/fixtures/screening.json`. Change them together.
 
-### 2. HR Dashboard
-- Built in Next.js with server-side API routes under `app/api/*`.
-- Uses Supabase for pipelines, applications, interviews, and analytics.
-- Handles batch screening, invite generation, reporting links, and status updates.
+**Interviews** follow the rules in `shared/interview-window.ts`:
 
-### 3. Resume Analysis
-- Frontend: Vite + React application in `Client Side/ai-skill-analyzer-main`.
-- Backend: FastAPI service in `Client Side/backend`.
-- AI: Google Gemini, with supporting NLP/document tooling for scoring and extraction.
-- Libraries: `PyMuPDF`, `PyPDF2`, `python-docx`, `docx2txt`, `spaCy`, `requests`.
+- A booked room opens 10 minutes early and stops letting people in 15 minutes after the slot. A flexible link lasts 72 hours.
+- A candidate who drops out can rejoin at the same question. Their clock keeps running.
+- When it ends, the room locks. The database refuses to reopen it. A retake is a new interview that the recruiter has to offer.
+- Leaving the interview screen three times ends it. Camera notes never affect the outcome.
 
-### 4. Resume Builder
-- Frontend: Vite/React candidate UI.
-- Backend: FastAPI rendering and export.
-- Templates: LaTeX files in `Client Side/templates/`. PDF export needs `pdflatex` (for example MiKTeX).
-- Used to generate a polished resume/CV output from structured content.
+**Scoring** happens after the interview. Gemini scores four areas, and the overall score is computed from them. If the main model is out of quota, a lighter one takes over. Quotes that aren't in the transcript are dropped. Without Gemini, the interview is saved with no score and can be scored later.
 
-### 5. Job Pipeline Creation
-- Uses Next.js API routes for pipeline creation, opportunity publishing, application tracking, and analytics.
-- Supabase stores pipelines, applications, resumes, interviews, and reports.
-- Zod validation and shared API helpers keep route handling consistent.
+## Setup
 
-### 6. Video Interview
-- Flask app in `ai-video-interviewer/` runs the live interview.
-- The main app hands each interview over server-to-server using `INTERVIEW_SERVICE_SECRET`, so the resume and callback details never reach the browser.
-- Questions come from Gemini, with resume-aware templates as a fallback. Candidates can speak or type their answers.
-- FFmpeg is only needed in browsers without built-in speech recognition.
-- Candidates can use a written interview instead. HR sees which type was used.
+You need Node.js 22, Python 3.11 or newer, and a Postgres database. [Neon](https://neon.com) has a free one that works well. A Gemini key is needed for AI questions, scoring and resume suggestions. Optional: a Groq key for the assistant, and a Gmail app password for email.
 
-### 7. Reports Generated
-- Interview and resume analysis reports are generated as PDFs.
-- HR reports include evaluation summaries, KPI breakdowns, strengths, weaknesses, and transcript data.
-- Reports are stored privately. HR can open reports for their own pipelines, and candidates can open only their own candidate report.
-
-## LLMs and AI Services
-
-All AI providers are called from server code, so keys never reach the browser.
-
-| Provider | Used for | Setting |
-|---|---|---|
-| Google Gemini | Interview questions, interview evaluation, resume recommendations | `GEMINI_MODEL` (default `gemini-2.5-flash`) |
-| Groq | The Neuro assistant | `GROQ_MODEL` (default `openai/gpt-oss-20b`) |
-| gTTS and browser speech recognition, or SpeechRecognition with FFmpeg | Interview speech | None |
-
-If the AI is unavailable, the platform keeps working: interviews use template questions, and evaluations are saved without a score so HR can retry them.
-
-## Required Environment Variables
-
-Copy `.env.example` to `.env.local` and fill it in. All three services read that file. Never commit real values, and never give a secret the `NEXT_PUBLIC_` or `VITE_` prefix, because those values are published to browsers.
-
-## Quick Start
-
-### Prerequisites
-- Node.js 18+
-- Python 3.11 or 3.12
-- A Supabase project
-- A Google Gemini API key
-- Optional: FFmpeg (voice answers in browsers without speech recognition), `pdflatex` (resume PDF export), a Groq API key (Neuro assistant), a Gmail app password (sending email)
-
-### Install
 ```bash
-git clone https://github.com/AaryanGole26/ELEVATR.git
-cd ELEVATR
 npm run install-all
-```
 
-### Python setup
-```bash
 python -m venv venv
-.\venv\Scripts\activate
-pip install -r "Client Side/backend/requirements.txt"
-pip install -r "ai-video-interviewer/requirements.txt"
-python -m spacy download en_core_web_md
+venv\Scripts\activate          # macOS and Linux: source venv/bin/activate
+pip install -r "Client Side/backend/requirements.txt" -r ai-video-interviewer/requirements.txt
+
+copy .env.example .env.local   # macOS and Linux: cp. Then fill it in.
 ```
 
-### Set up the database
-Point `SUPABASE_DB_URL` at your Supabase Postgres database, then apply the schema and migrations. They are safe to re-run.
+Put your database's connection string in `.env.local` as `DATABASE_URL`, then create the tables. This is safe to run again, and is needed whenever `db/schema.sql` changes.
+
 ```bash
-SUPABASE_DB_URL=postgresql://... npm run db:apply
+npm run db:apply
 ```
 
-### Start services
+Start everything, then open http://localhost:3000.
+
 ```bash
-start-all.bat
+npm run start-all              # or start-all.bat on Windows
 ```
 
-This runs all four servers in one terminal with coloured `[APP]`, `[AI-V]`, `[BACKEND]` and `[ANALYZE]` labels, after checking that setup is complete and the ports are free. Press Ctrl+C to stop them all. Open http://localhost:3000 once they are ready.
+## Settings
 
-`npm run start-all` does the same without the checks. To run the servers separately:
-```bash
-npm run dev
-cd "Client Side/ai-skill-analyzer-main" && npm run dev
-cd "Client Side/backend" && ..\..\venv\Scripts\python main.py
-cd ai-video-interviewer && ..\venv\Scripts\python app.py
-```
+All services read `.env.local`. `.env.example` lists every setting. Never commit real values, and never give a secret the `NEXT_PUBLIC_` or `VITE_` prefix: those are published to browsers.
 
-## Testing
-
-The end-to-end suite runs a production build and all services against a throwaway local Supabase. It needs Docker, the Supabase CLI and `psql`. It refuses to run against a non-local database, and email is disabled so no real messages are sent.
+## Tests
 
 ```bash
-npx playwright install chromium
-venv\Scripts\pip install pytest
-supabase start
-npm run test:e2e        # add E2E_REAL_AI=true to use real Gemini with your key
-npm run test:service    # interview service, runs offline
+npm test             # unit, interview service and resume API. Runs offline.
 npm run typecheck
+npm run lint
+npm run test:e2e     # the whole platform in a browser
 ```
 
-See [docs/AUDIT.md](docs/AUDIT.md) for the audit findings, test evidence and pre-launch actions.
+The browser tests need a local Postgres they can erase. With Docker:
 
-## Ports
+```bash
+docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=elevatr_test postgres:17
+npx playwright install chromium
+```
 
-| Service | Port |
+Stop any running services first. The tests refuse a database that isn't local, and they never send email. `E2E_DATABASE_URL` points them somewhere else. Set `E2E_REAL_AI=true` to use your Gemini key.
+
+## Changing the look
+
+`shared/styles/elevatr.css` styles all three frontends. After changing it, or `shared/skills.json`, run `npm run sync:shared` to copy it to the other services. `npm test` fails if the copies differ.
+
+## Putting it online for free
+
+This suits a portfolio or a demo. Vercel's free plan doesn't allow commercial use.
+
+1. **Database.** Create a Neon project in Singapore, close to the other two. Use its pooled connection string everywhere, and run `npm run db:apply` against it.
+2. **Python services.** In Render, create a Blueprint from this repository. `render.yaml` describes both services, and Render asks for the secrets.
+3. **Website.** Import the repository in Vercel. `vercel.json` builds the site with the resume tools inside it, at `/tools`. Set these:
+
+| Variable | Value |
 |---|---|
-| Next.js portal and API | 3000 |
-| Vite resume tools | 8080 |
-| FastAPI resume API | 8000 |
-| Flask video interviewer | 5001 |
+| `DATABASE_URL` | The Neon connection string |
+| `BETTER_AUTH_SECRET` | A long random string |
+| `INTERVIEW_SERVICE_SECRET` | The same value as on Render |
+| `NEXT_PUBLIC_APP_URL` | The site's own address |
+| `NEXT_PUBLIC_VIDEO_INTERVIEW_URL` | The interview room's Render address |
+| `NEXT_PUBLIC_CLIENT_SIDE_BACKEND_URL` | The resume API's Render address |
+| `GOOGLE_API_KEY`, `GROQ_API_KEY`, `GMAIL_USER`, `GMAIL_APP_PASSWORD` | As in `.env.local` |
 
-## Repository Layout
+On Render, `NEXT_PUBLIC_APP_URL` and `RESUME_API_ALLOWED_ORIGINS` are both the site's address.
 
-- `app/` - Next.js UI and API routes
-- `ai/` - Interview evaluation, resume screening, and PDF reports
-- `Client Side/` - Candidate resume analysis and resume builder experience
-- `ai-video-interviewer/` - Flask-based video interview app
-- `shared/` - Cross-app utilities, auth, Supabase helpers, and shared types
-- `scripts/` - Database setup, storage setup, and flow verification
-- `tests/e2e/` - Browser tests for the whole platform
-- `docs/` - Audit report
+Free services sleep when nobody uses them. The site wakes the interview room when a candidate opens their link, but the first visit can still take about a minute.
 
-## Documentation
+## Before going live
 
-- [docs/AUDIT.md](docs/AUDIT.md): audit findings, test evidence, and actions required before launch.
-
-## Security Reminder
-
-- Never commit `.env` files or generated credentials.
-- Keep Supabase service role keys, Gemini keys, Gmail passwords, and interview secrets local only.
-- Never give a secret the `NEXT_PUBLIC_` or `VITE_` prefix.
-- Generated reports, interview audio, and model artifacts should remain untracked.
-
-## Project Structure (Summary)
-
-```
-ELEVATR/
-├── app/                      Next.js App Router
-├── ai/                       Evaluation, screening, reports
-├── shared/                   Auth, Supabase clients, email utils
-├── scripts/                  Database and storage setup
-├── Client Side/
-│   ├── ai-skill-analyzer-main/  Vite/React SPA
-│   └── backend/                 FastAPI
-├── ai-video-interviewer/     Flask interview app
-├── tests/e2e/                 Browser tests
-├── docs/                     Audit report
-├── .env.example              Settings template
-├── .gitignore
-├── .env.local                (not committed — see above)
-└── start-all.bat             Start all services in one terminal
-```
-
----
-
-## Tech Stack
-
-- **AI:** Google Gemini, Groq, spaCy
-- **Frontend:** React 18, Vite, Next.js 14, Tailwind CSS, shadcn/ui, Radix UI
-- **Backend:** FastAPI (Python), Flask (Python)
-- **Database:** Supabase (PostgreSQL + Auth + Storage)
-- **Email:** Nodemailer (Gmail SMTP)
-- **PDF:** pdf.js (reading), pdf-lib and reportlab (generating), PyMuPDF, LaTeX
-- **Testing:** Playwright, pytest
-
----
+See [docs/AUDIT.md](docs/AUDIT.md) for what has been checked, what hasn't, and what to do first.
 
 ## License
 
-MIT © 2026 Ayush Mayekar, Aaryan Gole, Dnyanesh Panchal, Vaibhav Narute, Tejashree Karekar, Charmi Jani
+MIT

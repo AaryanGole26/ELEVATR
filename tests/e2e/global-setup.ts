@@ -1,20 +1,14 @@
-import { execFileSync, execSync } from "child_process";
+import { execFileSync } from "child_process";
 import path from "path";
+import { query, TEST_DATABASE_URL } from "./helpers";
 
-/** Applies the schema and clears data left by earlier runs. Refuses anything but the local database. */
-export default function globalSetup() {
-  const status = JSON.parse(execSync("supabase status -o json", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
-  const dbUrl: string = status.DB_URL;
-  if (!/@(127\.0\.0\.1|localhost):/.test(dbUrl)) {
-    throw new Error("End-to-end tests only run against a local Supabase database.");
+/** Creates the tables and clears data left by earlier runs. Refuses anything but a local database. */
+export default async function globalSetup() {
+  if (!["127.0.0.1", "localhost"].includes(new URL(TEST_DATABASE_URL).hostname)) {
+    throw new Error("End-to-end tests erase their database, so they only run against a local one.");
   }
-
-  execFileSync("node", [path.join(__dirname, "..", "..", "scripts", "db-apply.js")], {
-    stdio: "ignore",
-    env: { ...process.env, SUPABASE_DB_URL: dbUrl }
-  });
-  execFileSync("psql", [dbUrl, "-q", "-v", "ON_ERROR_STOP=1", "-c", "delete from auth.users; delete from public.resumes;"], {
-    stdio: "ignore",
-    env: { ...process.env, PGOPTIONS: "--client-min-messages=warning" }
-  });
+  execFileSync("node", [path.join(__dirname, "..", "..", "scripts", "db-apply.js")], { stdio: "inherit", env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL } });
+  await query("truncate users, resumes, verifications cascade");
+  // The interview service makes this one itself, and may already be running.
+  await query("do $$ begin if to_regclass('interview_rooms') is not null then truncate interview_rooms; end if; end $$");
 }

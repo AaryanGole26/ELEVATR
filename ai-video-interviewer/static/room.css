@@ -1,0 +1,62 @@
+/* The interview room. Dark, so the question and the candidate's own picture are all there is. */
+body { display: flex; flex-direction: column; color: #fff; background: var(--deep); }
+main { flex: 1; display: flex; flex-direction: column; width: 100%; max-width: 1320px; margin: 0 auto; padding: clamp(16px, 3vw, 36px); }
+.bar { display: flex; align-items: center; gap: 24px; min-height: 60px; padding: 0 clamp(16px, 3vw, 36px); background: var(--bottle); }
+.bar-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mint); }
+.bar-time { margin-left: auto; white-space: nowrap; color: var(--mint); }
+.bar-time .num { font-size: 1.6rem; color: #fff; }
+.bar-time[data-low] .num { color: var(--amber); }
+.banner { padding: 10px clamp(16px, 3vw, 36px); font-weight: 600; color: var(--deep); background: var(--amber); }
+small { color: #a9c7b9; }
+.panel { color: var(--ink); } .panel small { color: var(--ink-3); }
+video { display: block; width: 100%; background: #021a13; object-fit: cover; transform: scaleX(-1); }
+
+.practice { width: 100%; max-width: 620px; margin: 0 auto; }
+.practice > p { margin: 10px 0 24px; color: var(--mint); }
+
+.lobby { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); gap: clamp(24px, 4vw, 56px); align-items: center; flex: 1; }
+.lobby-side { display: flex; flex-direction: column; gap: 20px; }
+.lobby-side p { color: var(--mint); } .lobby-side h1 + p { margin-top: 10px; }
+.lobby-side .alert { color: var(--bad); }
+.preview { position: relative; }
+.preview video { aspect-ratio: 16 / 10; border-radius: var(--radius); }
+.preview p { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--mint); }
+.mic { height: 8px; background: #17473a; border-radius: 2px; overflow: hidden; }
+.mic i { display: block; height: 100%; width: 100%; background: var(--amber); transform: scaleX(0); transform-origin: left; transition: transform 80ms linear; }
+
+.room { flex: 1; display: grid; grid-template: "ask self" auto "answer self" 1fr / minmax(0, 1fr) minmax(260px, 340px); gap: clamp(24px, 4vh, 44px) clamp(28px, 5vw, 72px); }
+.ask { grid-area: ask; }
+.ask h1 { margin-top: 20px; max-width: 30ch; font-size: clamp(1.5rem, 3vw, 2.5rem); font-stretch: 108%; font-weight: 650; line-height: 1.2; text-wrap: pretty; }
+.progress { display: flex; align-items: center; gap: 16px; color: var(--mint); }
+.progress div { display: flex; gap: 4px; flex-wrap: wrap; }
+.progress i { width: 18px; height: 6px; background: #17473a; } .progress i[data-on] { background: #7fb39c; } .progress i[data-here] { background: var(--amber); }
+/* The interviewer isn't a person, so it doesn't get a face. It gets a voice. */
+.voice { display: flex; align-items: center; gap: 6px; height: 44px; margin-top: 22px; }
+.voice i { width: 7px; height: 9px; background: #2f6b57; }
+.voice[data-on] i { background: var(--amber); animation: speak 700ms ease-in-out infinite alternate; }
+.voice i:nth-child(2) { animation-delay: -420ms !important; } .voice i:nth-child(3) { animation-delay: -180ms !important; } .voice i:nth-child(4) { animation-delay: -560ms !important; } .voice i:nth-child(5) { animation-delay: -300ms !important; }
+@keyframes speak { from { height: 9px; } to { height: 40px; } }
+.answer { grid-area: answer; display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+.answer #status { color: var(--mint); font-size: 1.05rem; }
+.caption { max-height: 9.6em; overflow-y: auto; padding-left: 16px; border-left: 4px solid var(--amber); font-size: 1.1rem; overflow-wrap: anywhere; }
+.self { grid-area: self; display: flex; flex-direction: column; gap: 10px; }
+.self video { aspect-ratio: 4 / 3; border-radius: var(--radius); }
+.self p { min-height: 2.9em; font-size: 0.93rem; color: var(--mint); }
+.self .link-btn { align-self: flex-start; color: var(--mint); font-weight: 500; }
+
+.cover { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px; background: var(--deep, #062a1f); }
+.cover > div { display: flex; flex-direction: column; gap: 16px; max-width: 520px; }
+.cover h2 { font-size: 1.8rem; } .cover p { color: var(--mint); }
+.doors { position: fixed; inset: 0; z-index: 30; border-radius: 0; background: transparent; }
+.doors[data-doors="open"] .door-plate { opacity: 0; }
+.doors[data-doors="open"] .door-l { transform: translateX(-101%); } .doors[data-doors="open"] .door-r { transform: translateX(101%); }
+.door-plate { transition: opacity 400ms 700ms; }
+
+@media (max-width: 860px) {
+  .lobby { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .room { grid-template: "self" auto "ask" auto "answer" 1fr / minmax(0, 1fr); gap: 20px; }
+  .self { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; }
+  .self video { grid-row: span 3; aspect-ratio: 1; }
+  .self p { min-height: 0; }
+  .bar-title { display: none; }
+}

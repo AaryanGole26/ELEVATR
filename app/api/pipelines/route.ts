@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { requireRole } from "@/shared/auth";
-import { supabaseAdmin } from "@/shared/supabase/admin";
+import { sql } from "@/shared/db";
 import { APIError, apiResponse, apiError, rateLimit, parseRequestBody, getClientIp } from "@/shared/api-utils";
 
 // Per-user data: never pre-render or cache this route.
@@ -27,39 +27,18 @@ export async function GET(request: Request) {
       throw new APIError(guard.status, guard.message);
     }
 
-    // Fetch pipelines
-    const { data: pipelines, error } = await supabaseAdmin
-      .from("pipelines")
-      .select("id, title, tags, threshold, is_active, created_at, applications (id, status, score)")
-      .eq("hr_id", guard.user.id)
-      .order("created_at", { ascending: false });
+    const pipelines = await sql`
+      select p.id, p.title, p.title as job_title, p.tags, p.threshold, p.is_active, p.created_at,
+             jsonb_build_object(
+               'candidates', count(a.id),
+               'avg_score', coalesce(round(avg(a.score)), 0),
+               'shortlisted', count(a.id) filter (where a.status in ('shortlisted', 'interview', 'interviewed', 'selected'))
+             ) as _stats
+      from pipelines p left join applications a on a.pipeline_id = p.id
+      where p.hr_id = ${guard.user.id}
+      group by p.id order by p.created_at desc`;
 
-    if (error) {
-      throw new APIError(500, "Failed to fetch pipelines", { details: error.message });
-    }
-
-    // Return success response
-    return apiResponse(
-      true,
-      {
-        pipelines: (pipelines || []).map((pipeline) => {
-          const apps = Array.isArray(pipeline.applications) ? pipeline.applications : [];
-          const candidates = apps.length;
-          const shortlisted = apps.filter((a) => ["shortlisted", "interview", "interviewed", "selected"].includes(a.status)).length;
-          const scores = apps.map((a) => a.score).filter((score): score is number => typeof score === "number");
-          const avgScore = scores.length > 0 ? Math.round(scores.reduce((sum, score) => sum + score, 0) / scores.length) : 0;
-
-          return {
-            ...pipeline,
-            applications: undefined,
-            job_title: pipeline.title,
-            _stats: { candidates, avg_score: avgScore, shortlisted }
-          };
-        })
-      },
-      `Retrieved ${pipelines?.length || 0} pipelines`,
-      200
-    );
+    return apiResponse(true, { pipelines });
   } catch (error) {
     return apiError(error);
   }
@@ -89,31 +68,15 @@ export async function POST(request: Request) {
       });
     }
 
-    // Create pipeline
-    const payload = {
-      hr_id: guard.user.id,
-      title: parsed.data.job_title,
-      jd_text: parsed.data.jd_text,
-      tags: parsed.data.tags,
-      threshold: parsed.data.threshold,
-    };
-
-    const { data: pipeline, error } = await supabaseAdmin
-      .from("pipelines")
-      .insert(payload)
-      .select("id, title, jd_text, tags, threshold, is_active, created_at")
-      .single();
-
-    if (error) {
-      throw new APIError(500, "Failed to create pipeline", {
-        details: error.message
-      });
-    }
+    const { job_title, jd_text, tags, threshold } = parsed.data;
+    const [pipeline] = await sql`
+      insert into pipelines (hr_id, title, jd_text, tags, threshold) values (${guard.user.id}, ${job_title}, ${jd_text}, ${tags}, ${Math.round(threshold)})
+      returning id, title, title as job_title, jd_text, tags, threshold, is_active, created_at`;
 
     return apiResponse(
       true,
-      { pipeline: { ...pipeline, job_title: pipeline.title } },
-      `Pipeline "${parsed.data.job_title}" created successfully`,
+      { pipeline },
+      `Pipeline "${job_title}" created successfully`,
       201
     );
   } catch (error) {

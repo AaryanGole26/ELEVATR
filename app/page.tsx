@@ -1,89 +1,118 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
-import { Briefcase, FileSearch, Sparkles, Video } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/shared/auth-context";
-import { LoadingState } from "@/shared/components/ui";
+import { Loading } from "@/shared/components/ui";
 
-const MODULES = [
-  { Icon: Briefcase, title: "HR pipelines", description: "Turn a job description into a screened, trackable hiring flow." },
-  { Icon: FileSearch, title: "Resume analysis and builder", description: "Score resumes, close skill gaps, and export polished CVs." },
-  { Icon: Video, title: "AI video interviews", description: "Secure, proctored interviews with AI evaluation and reports." }
+const FLOORS = [
+  { floor: 5, name: "Selected", text: "You make the call. The candidate gets the email." },
+  { floor: 4, name: "Reviewed", text: "Read the transcript and the score, with the candidate's own words quoted." },
+  { floor: 3, name: "Interview", text: "They join at their slot and talk with an AI interviewer on camera." },
+  { floor: 2, name: "Shortlisted", text: "They cleared the minimum match you set for the role." },
+  { floor: 1, name: "Applied", text: "Their resume is read against the job description." }
 ];
 
-const STEPS = [
-  { number: "01", title: "Start with a role", description: "HR publishes a pipeline from a job description. Candidates apply with a PDF resume." },
-  { number: "02", title: "Screen automatically", description: "Every resume is scored against the role, so the strongest matches surface first." },
-  { number: "03", title: "Interview and decide", description: "Shortlisted candidates take an AI interview, and HR decides with a full report." }
+const EXAMPLE = [
+  { skill: "Python", note: "Required", line: "Built the claims API in Python, handling 40,000 requests a day" },
+  { skill: "PostgreSQL", note: "Required", line: "Moved reporting to PostgreSQL and cut the nightly job to 12 minutes" },
+  { skill: "Docker", note: "Required, only listed as a skill", line: "Docker, Git, Linux" },
+  { skill: "Kafka", note: "Nice to have", line: null }
 ];
 
-export default function LandingPage() {
+export default function HomePage() {
+  const router = useRouter();
   const { user, role, loading } = useAuth();
 
-  if (loading) return <LoadingState />;
+  useEffect(() => {
+    if (user) router.replace(role === "hr" ? "/hr" : "/dashboard");
+  }, [user, role, router]);
 
-  if (user) {
-    const isHr = role === "hr";
-    return (
-      <div className="stack page-enter">
-        <section className="card card-hero">
-          <h1>Welcome back</h1>
-          <p className="hero-lead">
-            {isHr
-              ? "Create pipelines, screen applicants, run interviews, and make decisions from one place."
-              : "Track your applications, strengthen your resume, and stay ready for interview invites."}
-          </p>
-          <div className="actions">
-            <Link className="btn" href={isHr ? "/hr" : "/dashboard"}>{isHr ? "Open HR dashboard" : "Open my dashboard"}</Link>
-            {!isHr && <Link className="btn btn-secondary" href="/resume-tools"><Sparkles size={15} aria-hidden="true" /> Resume tools</Link>}
-          </div>
-        </section>
-        <div className="grid grid-3">
-          {STEPS.map((step) => (
-            <div key={step.number} className="card">
-              <span className="step-number">{step.number}</span>
-              <h3>{step.title}</h3>
-              <p className="page-subtitle">{step.description}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
+  if (loading || user) return <div className="shell"><Loading /></div>;
 
   return (
-    <div className="stack page-enter">
-      <section className="card hero card-hero">
-        <div>
-          <span className="eyebrow">AI hiring for both sides of the table</span>
-          <h1>A sharper way to hire, apply, and interview.</h1>
-          <p className="hero-lead">
-            ELEVATR gives candidates resume intelligence and clear progress tracking, and gives HR teams a faster path from job description to decision.
-          </p>
-          <div className="actions">
-            <Link className="btn" href="/signup">Get started</Link>
-            <Link className="btn btn-secondary" href="/resume-tools">Explore resume tools</Link>
-          </div>
-        </div>
-        <div className="hero-panel">
-          {MODULES.map(({ Icon, title, description }) => (
-            <div key={title} className="module-row">
-              <span className="icon-tile"><Icon size={18} aria-hidden="true" /></span>
-              <div><strong>{title}</strong><span>{description}</span></div>
+    <>
+      <header className="hero">
+        <div className="hero-inner">
+          <div className="hero-copy">
+            <h1>Give everyone on the shortlist a real interview</h1>
+            <p>
+              Elevatr reads each resume against the job and shows you the lines that match. Then it books and runs the first interview, so you can spend your time on the people worth meeting.
+            </p>
+            <div className="row">
+              <Link className="btn btn-amber btn-lg" href="/signup?role=hr">Start hiring</Link>
+              <Link className="btn btn-ghost btn-lg" href="/signup">Find a role</Link>
             </div>
-          ))}
-        </div>
-      </section>
-
-      <div className="grid grid-3">
-        {STEPS.map((step) => (
-          <div key={step.number} className="card">
-            <span className="step-number">{step.number}</span>
-            <h3>{step.title}</h3>
-            <p className="page-subtitle">{step.description}</p>
           </div>
-        ))}
+          <div className="shaft">
+            <span className="car" aria-hidden="true" />
+            <ol reversed aria-label="How a candidate moves through Elevatr">
+            {FLOORS.map((item) => (
+              <li key={item.floor} data-here={item.floor === 3 ? "" : undefined}>
+                <span className="num" aria-hidden="true">{item.floor}</span>
+                <div><h2>{item.name}</h2><p>{item.text}</p></div>
+              </li>
+            ))}
+            </ol>
+          </div>
+        </div>
+      </header>
+
+      <div className="home">
+        <section>
+          <div>
+            <h2>Every score comes with its proof</h2>
+            <p>A skill shown in a real project counts for more than one named in a list. You see the line behind each match, and what the resume never mentions.</p>
+          </div>
+          <div className="panel">
+            <div className="panel-head">
+              <div><h3>Backend engineer</h3><small>An example resume, screened</small></div>
+              <span className="num" style={{ fontSize: "2.2rem", lineHeight: 1 }}>81</span>
+            </div>
+            <div className="panel-body">
+              <ul className="evidence">
+                {EXAMPLE.map((item) => (
+                  <li key={item.skill}>
+                    <strong>{item.skill}<small>{item.note}</small></strong>
+                    {item.line ? <q>{item.line}</q> : <span className="soft">Not on the resume</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div>
+            <h2>One slot, one interview, then the room locks</h2>
+            <p>Here is an 11 am booking. A dropped connection isn&apos;t a problem: the candidate rejoins at the same question, on the same clock.</p>
+          </div>
+          <div className="window">
+            <div><time>10:50</time><strong>Room opens</strong><p>Camera and microphone check</p></div>
+            <div><time>11:00</time><strong>Slot starts</strong><p>Latecomers can still get in</p></div>
+            <div><time>11:15</time><strong>Doors close</strong><p>Only a candidate already inside carries on</p></div>
+            <div><time>Finished</time><strong>Locked</strong><p>No second attempts, unless you offer one</p></div>
+          </div>
+        </section>
+
+        <section>
+          <div>
+            <h2>Applying somewhere?</h2>
+            <p>Check your resume the way a recruiter&apos;s screen would, before you send it. It&apos;s free, and you don&apos;t need an account.</p>
+          </div>
+          <div className="row" style={{ alignSelf: "center" }}>
+            <Link className="btn btn-lg" href="/resume-tools">Open resume tools</Link>
+          </div>
+        </section>
       </div>
-    </div>
+
+      <footer className="footer">
+        <div>
+          <p>Elevatr is built at VCET by Ayush Mayekar, Aaryan Gole, Dnyanesh Panchal, Vaibhav Narute, Tejashree Karekar and Charmi Jani.</p>
+          <p>AI scores inform a decision. A person makes it.</p>
+        </div>
+      </footer>
+    </>
   );
 }

@@ -1,18 +1,22 @@
 import { requireRole } from "@/shared/auth";
-import { supabaseAdmin } from "@/shared/supabase/admin";
+import { sql, transaction } from "@/shared/db";
 import { analyzeResumeAgainstJd } from "@/ai/screening/resumeAnalyzer";
-import { extractPdfText, looksLikePdf, MAX_RESUME_BYTES } from "@/shared/pdf";
+import { screeningDetails } from "@/shared/screening-service";
+import { MAX_RESUME_BYTES, MAX_RESUME_LABEL } from "@/shared/limits";
+import { extractPdfText, looksLikePdf } from "@/shared/pdf";
 import { APIError, apiResponse, apiError, assertUuid, rateLimit, getClientIp } from "@/shared/api-utils";
 
 export const runtime = "nodejs";
 
 const MAX_FILES = 100;
-const PDF_MIME = "application/pdf";
+
+/** A problem with the file itself, worded for the recruiter. */
+class BadFile extends Error {}
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const ip = getClientIp(request);
-    if (!rateLimit(`pipeline:batch:${ip}`, 4, 60000)) {
+    if (!rateLimit(`pipeline:batch:${ip}`, 60, 60000)) {
       throw new APIError(429, "Too many batch requests. Please try again in a minute.");
     }
 
@@ -24,20 +28,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const { id: pipelineId } = await context.params;
     assertUuid(pipelineId, "Pipeline");
 
-    const { data: pipeline, error: pipelineErr } = await supabaseAdmin
-      .from("pipelines")
-      .select("id, hr_id, title, jd_text, threshold")
-      .eq("id", pipelineId)
-      .eq("hr_id", guard.user.id)
-      .maybeSingle();
-
-    if (pipelineErr) {
-      throw new APIError(500, "Failed to verify pipeline", { details: pipelineErr.message });
-    }
-
-    if (!pipeline) {
-      throw new APIError(404, "Pipeline not found.");
-    }
+    const [pipeline] = await sql`select id, title, jd_text, threshold from pipelines where id = ${pipelineId} and hr_id = ${guard.user.id}`;
+    if (!pipeline) throw new APIError(404, "Pipeline not found.");
 
     const formData = await request.formData();
     const files = formData.getAll("files").filter((item): item is File => item instanceof File);
@@ -50,6 +42,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       throw new APIError(400, `Too many files. Maximum allowed is ${MAX_FILES} PDFs per batch.`);
     }
 
+    const existing = await sql<{ email: string }>`select lower(email) as email from applications where pipeline_id = ${pipelineId} and email is not null`;
+    const knownEmails = new Set(existing.map((app) => app.email));
+
     let created = 0;
     let shortlisted = 0;
     let screened = 0;
@@ -59,17 +54,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       const file = files[i];
 
       try {
-        if (file.type !== PDF_MIME) {
-          throw new Error(`Unsupported file type: ${file.type || "unknown"}. Only PDF is allowed.`);
-        }
-
         if (file.size > MAX_RESUME_BYTES) {
-          throw new Error(`File too large (${(file.size / 1024 / 1024).toFixed(2)}MB). Max is 5MB.`);
+          throw new BadFile(`Too large (${(file.size / 1024 / 1024).toFixed(1)} MB). The limit is ${MAX_RESUME_LABEL}.`);
         }
 
         const pdfBuffer = Buffer.from(await file.arrayBuffer());
         if (!looksLikePdf(pdfBuffer)) {
-          throw new Error("This file is not a valid PDF.");
+          throw new BadFile("This file is not a valid PDF.");
         }
         const resumeText = await extractPdfText(pdfBuffer);
 
@@ -78,68 +69,24 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         const extractedEmail = emailMatch ? emailMatch[0].toLowerCase() : null;
 
         if (resumeText.length < 20) {
-          throw new Error("Could not extract enough text from PDF.");
+          throw new BadFile("No readable text. Scanned PDFs aren't supported.");
+        }
+        if (extractedEmail && knownEmails.has(extractedEmail)) {
+          throw new BadFile(`${extractedEmail} is already in this pipeline.`);
         }
 
         const result = analyzeResumeAgainstJd(resumeText, pipeline.jd_text);
-        const status = (result.score || 0) >= pipeline.threshold ? "shortlisted" : "screened";
+        const status = result.score >= pipeline.threshold ? "shortlisted" : "screened";
 
-        // Upload to Storage
-        const storagePath = `batch/${pipelineId}/${crypto.randomUUID()}.pdf`;
-        
-        const { error: uploadErr } = await supabaseAdmin.storage
-          .from("resumes")
-          .upload(storagePath, pdfBuffer, {
-            contentType: PDF_MIME,
-            upsert: false
-          });
+        await transaction(async (tx) => {
+          const [resume] = await tx`insert into resumes (content, file_name) values (${resumeText}, ${file.name}) returning id`;
+          await tx`insert into resume_files (resume_id, content) values (${resume.id}, ${pdfBuffer})`;
+          await tx`
+            insert into applications (pipeline_id, resume_id, email, score, screening, status)
+            values (${pipelineId}, ${resume.id}, ${extractedEmail}, ${result.score}, ${screeningDetails(result)}, ${status})`;
+        });
 
-        if (uploadErr) {
-          console.error("Storage upload error:", uploadErr);
-          throw new Error("Could not store this file.");
-        }
-
-        const { data: resumeRow, error: resumeErr } = await supabaseAdmin
-          .from("resumes")
-          .insert({
-            content: resumeText,
-            storage_path: storagePath,
-            file_name: file.name,
-            file_type: PDF_MIME,
-            file_size: file.size,
-            metadata: {
-              email: extractedEmail,
-              file_name: file.name,
-              batch_upload: true,
-              pipeline_id: pipelineId
-            }
-          })
-          .select("id")
-          .single();
-
-        if (resumeErr || !resumeRow) {
-          // Cleanup storage if DB fails
-          await supabaseAdmin.storage.from("resumes").remove([storagePath]).catch(() => undefined);
-          console.error("Resume insert failed:", resumeErr);
-          throw new Error("Could not save this resume.");
-        }
-
-        const { error: appErr } = await supabaseAdmin
-          .from("applications")
-          .insert({
-            pipeline_id: pipeline.id,
-            candidate_id: null,
-            resume_id: resumeRow.id,
-            email: extractedEmail,
-            score: result.score || 0,
-            status
-          });
-
-        if (appErr) {
-          console.error("Application insert failed:", appErr);
-          throw new Error("Could not create the application.");
-        }
-
+        if (extractedEmail) knownEmails.add(extractedEmail);
         created += 1;
         if (status === "shortlisted") {
           shortlisted += 1;
@@ -147,11 +94,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
           screened += 1;
         }
       } catch (err) {
-        failed.push({
-          index: i + 1,
-          file_name: file.name,
-          reason: err instanceof Error ? err.message : "Unknown failure"
-        });
+        if (!(err instanceof BadFile)) console.error(`[Batch] ${file.name} failed:`, err);
+        failed.push({ index: i + 1, file_name: file.name, reason: err instanceof BadFile ? err.message : "Could not read or save this file." });
       }
     }
 

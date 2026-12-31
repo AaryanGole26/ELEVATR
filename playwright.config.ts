@@ -1,25 +1,21 @@
-import { execSync } from "child_process";
 import path from "path";
 import { defineConfig } from "@playwright/test";
+import { TEST_DATABASE_URL } from "./tests/e2e/helpers";
 
 /**
- * Runs the whole platform against a throwaway local Supabase (`supabase start`, then
- * `npm run test:e2e`). Process environment variables take priority over .env.local, so nothing
- * here can reach a real database, and email is disabled so no real messages can be sent.
+ * Runs the whole platform against a throwaway local Postgres. Real environment variables take
+ * priority over .env.local, so nothing here can reach a real database, and email is disabled so no
+ * real messages can be sent.
  */
-const status: Record<string, string> = JSON.parse(execSync("supabase status -o json", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
 const root = __dirname;
-const python = path.join(root, "venv", "Scripts", "python.exe");
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { python } = require("./scripts/python") as { python: string };
 
 const useRealAi = process.env.E2E_REAL_AI === "true";
 
 export const testEnv: Record<string, string> = {
-  NEXT_PUBLIC_SUPABASE_URL: status.API_URL,
-  NEXT_PUBLIC_SUPABASE_ANON_KEY: status.ANON_KEY,
-  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: status.ANON_KEY,
-  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY: status.ANON_KEY,
-  SUPABASE_SERVICE_ROLE_KEY: status.SERVICE_ROLE_KEY,
-  SUPABASE_DB_URL: status.DB_URL,
+  DATABASE_URL: TEST_DATABASE_URL,
+  BETTER_AUTH_SECRET: "e2e-only-secret-that-protects-nothing",
   NEXT_PUBLIC_APP_URL: "http://localhost:3000",
   NEXT_PUBLIC_VIDEO_INTERVIEW_URL: "http://127.0.0.1:5001",
   NEXT_PUBLIC_CLIENT_SIDE_FRONTEND_URL: "http://localhost:8080",
@@ -29,7 +25,8 @@ export const testEnv: Record<string, string> = {
   GMAIL_APP_PASSWORD: "",
   GROQ_API_KEY: "",
   ...(useRealAi ? {} : { GOOGLE_API_KEY: "", GEMINI_API_KEY: "" }),
-  E2E_TEST_MODE: "true"
+  E2E_TEST_MODE: "true",
+  INTERVIEW_DATA_DIR: path.join(root, "test-results", "rooms")
 };
 
 export default defineConfig({
@@ -70,7 +67,7 @@ export default defineConfig({
       command: `"${python}" main.py`,
       cwd: path.join(root, "Client Side", "backend"),
       url: "http://127.0.0.1:8000/",
-      timeout: 240_000,
+      timeout: 120_000,
       reuseExistingServer: false,
       env: testEnv
     },

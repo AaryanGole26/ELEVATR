@@ -1,41 +1,25 @@
-import { ArrowUpRight, FileSearch, Sparkles } from "lucide-react";
 import { getClientSideFrontendRoute } from "@/shared/client-side";
-
-const TOOLS = [
-  {
-    title: "Resume analyzer",
-    description: "Score your resume against a job description, see missing skills, and get specific recommendations.",
-    href: getClientSideFrontendRoute("/upload"),
-    Icon: FileSearch,
-    action: "Analyze my resume"
-  },
-  {
-    title: "Resume builder",
-    description: "Start from a professional template or import an existing resume, then export a polished, ATS-ready PDF.",
-    href: getClientSideFrontendRoute("/buildcv"),
-    Icon: Sparkles,
-    action: "Build my resume"
-  }
-];
 
 export default function ResumeToolsPage() {
   return (
-    <div className="page-enter">
-      <div className="page-header">
+    <div className="shell">
+      <div className="page-head">
         <div>
           <h1>Resume tools</h1>
-          <p className="page-subtitle">Strengthen your resume before you apply. No sign-in needed. Each tool opens in a new tab.</p>
+          <p>Free to use, with no account. Each one opens in a new tab.</p>
         </div>
       </div>
-      <div className="grid grid-2">
-        {TOOLS.map(({ title, description, href, Icon, action }) => (
-          <a key={title} href={href} target="_blank" rel="noreferrer" className="card card-link">
-            <span className="icon-tile mb"><Icon size={18} aria-hidden="true" /></span>
-            <h2>{title}</h2>
-            <p className="page-subtitle mb">{description}</p>
-            <span className="btn btn-secondary">{action} <ArrowUpRight size={15} aria-hidden="true" /></span>
-          </a>
-        ))}
+      <div className="split">
+        <section className="panel panel-body stack">
+          <h2>Check your resume against a job</h2>
+          <p>See which requirements your resume proves, which it only mentions, and which are missing. It uses the same screening recruiters see here, so the score will match.</p>
+          <div><a className="btn" href={getClientSideFrontendRoute("/upload")} target="_blank" rel="noreferrer">Check my resume</a></div>
+        </section>
+        <section className="panel panel-body stack">
+          <h2>Build a resume</h2>
+          <p>Import the one you have or start from scratch, pick a layout, and download a PDF that hiring software can read.</p>
+          <div><a className="btn" href={getClientSideFrontendRoute("/buildcv")} target="_blank" rel="noreferrer">Build a resume</a></div>
+        </section>
       </div>
     </div>
   );

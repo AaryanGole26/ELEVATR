@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { Notice } from "@/shared/components/ui";
 
 export default function ErrorPage({ error, reset }: { error: Error; reset: () => void }) {
   useEffect(() => {
@@ -8,12 +9,10 @@ export default function ErrorPage({ error, reset }: { error: Error; reset: () =>
   }, [error]);
 
   return (
-    <div className="focus-page">
-      <div className="card focus-card center">
-        <h1>Something went wrong</h1>
-        <p className="form-subtitle">We couldn&apos;t load this page. Your data is safe, so please try again.</p>
-        <button type="button" className="btn" onClick={reset}>Try again</button>
-      </div>
+    <div className="shell">
+      <Notice title="This page didn't load" action={<button type="button" className="btn" onClick={reset}>Try again</button>}>
+        <p>Nothing you saved has been lost.</p>
+      </Notice>
     </div>
   );
 }

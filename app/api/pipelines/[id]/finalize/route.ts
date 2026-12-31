@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { requireRole } from "@/shared/auth";
-import { supabaseAdmin } from "@/shared/supabase/admin";
+import { sql } from "@/shared/db";
 import { sendEmail } from "@/shared/email";
 import { finalDecisionEmail } from "@/shared/email-templates";
 import { readInterviewScore } from "@/shared/interviews";
@@ -37,50 +37,30 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     const { mode, selected_application_ids: chosenIds, ai_cutoff_score: cutoff, action } = parsed.data;
     const decision = action === "pass" ? "selected" : "rejected";
 
-    const { data: pipeline, error: pipelineErr } = await supabaseAdmin
-      .from("pipelines")
-      .select("id, title")
-      .eq("id", pipelineId)
-      .eq("hr_id", guard.user.id)
-      .maybeSingle();
-
-    if (pipelineErr) throw new APIError(500, "Failed to load pipeline", { details: pipelineErr.message });
+    const [pipeline] = await sql`select title from pipelines where id = ${pipelineId} and hr_id = ${guard.user.id}`;
     if (!pipeline) throw new APIError(404, "Pipeline not found");
 
-    const { data: applications, error: appErr } = await supabaseAdmin
-      .from("applications")
-      .select("id, status, email, users!candidate_id(email), resumes(metadata), interviews(result_json, created_at)")
-      .eq("pipeline_id", pipelineId);
-
-    if (appErr) throw new APIError(500, "Failed to load applications", { details: appErr.message });
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const rows = (applications || []) as any[];
-
-    const scoreOf = (app: { interviews?: Array<{ result_json: unknown; created_at: string }> }) => {
-      const latest = [...(app.interviews || [])].sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-      return readInterviewScore(latest?.result_json);
-    };
+    const rows = await sql<{ id: string; status: string; email: string | null; result_json: unknown }>`
+      select a.id, a.status, coalesce(u.email, a.email) as email, i.result_json
+      from applications a
+        left join users u on u.id = a.candidate_id
+        left join lateral (
+          select result_json from interviews where application_id = a.id and is_used order by created_at desc limit 1
+        ) i on true
+      where a.pipeline_id = ${pipelineId}`;
 
     const chosen = new Set(chosenIds);
     const targets = rows.filter((app) => {
       // A decision that has already been sent is not repeated.
       if (app.status === decision) return false;
       if (mode === "manual") return chosen.has(app.id);
-      const score = scoreOf(app);
+      const score = readInterviewScore(app.result_json);
       if (score === null) return false;
       return action === "pass" ? score >= cutoff : score < cutoff;
     });
 
-    const selectedIds = targets.map((app) => app.id as string);
-
-    if (selectedIds.length > 0) {
-      const { error: statusErr } = await supabaseAdmin
-        .from("applications")
-        .update({ status: decision })
-        .in("id", selectedIds);
-      if (statusErr) throw new APIError(500, "Failed to update candidates", { details: statusErr.message });
-    }
+    const selectedIds = targets.map((app) => app.id);
+    await sql`update applications set status = ${decision} where id = any(${selectedIds}::uuid[])`;
 
     let emailsSent = 0;
     let skipped = 0;
@@ -88,9 +68,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
     for (const app of targets) {
       try {
-        const account = Array.isArray(app.users) ? app.users[0] : app.users;
-        const resume = Array.isArray(app.resumes) ? app.resumes[0] : app.resumes;
-        const email = account?.email || app.email || resume?.metadata?.email || null;
+        const { email } = app;
         if (!email) {
           skipped += 1;
           continue;
@@ -103,10 +81,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         }
 
         emailsSent += 1;
-        await supabaseAdmin
-          .from("applications")
-          .update({ last_notified_status: decision, last_notified_at: new Date().toISOString() })
-          .eq("id", app.id);
+        await sql`update applications set last_notified_status = ${decision}, last_notified_at = now() where id = ${app.id}`;
       } catch (error) {
         console.error(`[Finalize] Email for ${app.id} failed:`, error);
         failures.push({ application_id: app.id, reason: "The decision was saved, but the email could not be sent." });

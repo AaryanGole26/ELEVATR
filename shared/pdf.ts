@@ -1,5 +1,3 @@
-export const MAX_RESUME_BYTES = 5 * 1024 * 1024;
-
 export function looksLikePdf(buffer: Buffer): boolean {
   return buffer.subarray(0, 5).toString("latin1") === "%PDF-";
 }

@@ -2,90 +2,133 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ELEVATR AI Interview</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600&display=swap">
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>{{ page.job_title or "Practice interview" }} | Elevatr</title>
+    <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles/elevatr.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='room.css') }}">
 </head>
-<body>
-    <main class="page" id="main">
-        <header class="topbar">
-            <div class="brand"><span class="brand-mark" aria-hidden="true">E</span> ELEVATR <span class="brand-sub">AI Interview</span></div>
-            <div class="metrics" aria-label="Interview progress">
-                <span id="timerStatus" class="chip">00:00</span>
-                <span id="questionCounter" class="chip">Question 0 of 0</span>
-            </div>
-        </header>
+<body data-view="{{ page.state }}">
+    <header class="bar">
+        <span class="brand">
+            <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="3" r="2.5" fill="#ffb627"/><path d="M2 8h8v18H2zM16 8h8v18h-8z" fill="currentColor"/></svg>
+            Elevatr
+        </span>
+        <span class="bar-title">{{ page.job_title or "Practice interview" }}</span>
+        <span class="bar-time" id="time" hidden><span class="num" id="time-left">00:00</span> left</span>
+    </header>
 
-        <div id="proctorStatus" class="notice" role="status">Your camera, tab focus and fullscreen are monitored during the interview.</div>
+    <p class="banner" id="banner" role="status" hidden></p>
 
-        <div class="layout">
-            <section class="glass camera-panel" aria-label="Your camera">
-                <video id="userVideo" autoplay muted playsinline></video>
-                <div class="interviewer">
-                    <img id="aiVisual" src="{{ url_for('static', filename='assets/ai_visual.png') }}" alt="" width="40" height="40">
-                    <div>
-                        <strong>AI interviewer</strong>
-                        <span id="speakingState">Waiting to start</span>
-                    </div>
+    <main>
+        {% if page.state == "practice" %}
+        <section class="practice">
+            <h1>Practice interview</h1>
+            <p>Rehearse with the same interviewer. Nothing is sent to anyone, and it's deleted within a few hours.</p>
+            <form class="panel panel-body form" id="practice-form">
+                <div class="field">
+                    <label for="resume">Your resume, as a PDF</label>
+                    <input type="file" id="resume" name="resume" accept=".pdf,application/pdf" required>
                 </div>
-            </section>
-
-            <section class="glass chat-panel" aria-label="Conversation">
-                <div id="chatLog" class="chat-log" aria-live="polite">
-                    <p class="chat-empty">Your conversation will appear here.</p>
+                <div class="field">
+                    <label for="job-desc">Job description</label>
+                    <textarea id="job-desc" name="job_desc" rows="6" minlength="20" required></textarea>
                 </div>
-            </section>
-        </div>
-
-        <section class="glass controls">
-            <div id="setup">
-                {% if handoff_context %}
-                <h1>{{ handoff_context.job_title }}</h1>
-                <p class="muted">Up to {{ handoff_context.max_questions }} questions in about {{ handoff_context.time_limit_minutes }} minutes. The interview runs in fullscreen. Stay on this tab and keep your face visible: three warnings end the interview.</p>
-                {% else %}
-                <h1>Practice interview</h1>
-                <p class="muted">Upload a resume and a job description to practice. Nothing is sent to an employer.</p>
                 <div class="fields">
-                    <label for="resumeFile">Resume (PDF)</label>
-                    <input type="file" id="resumeFile" accept=".pdf,application/pdf">
-                    <label for="jobDescription">Job description</label>
-                    <textarea id="jobDescription" rows="4" placeholder="Paste the job description..."></textarea>
-                    <div class="field-row">
-                        <div>
-                            <label for="maxQuestions">Questions</label>
-                            <input type="number" id="maxQuestions" min="1" max="30" value="8">
-                        </div>
-                        <div>
-                            <label for="timeLimitMinutes">Minutes</label>
-                            <input type="number" id="timeLimitMinutes" min="1" max="180" value="20">
-                        </div>
-                    </div>
+                    <div class="field"><label for="questions">Questions</label><input type="number" id="questions" name="max_questions" min="1" max="12" value="5"></div>
+                    <div class="field"><label for="minutes">Time limit in minutes</label><input type="number" id="minutes" name="minutes" min="5" max="45" value="15"></div>
                 </div>
-                {% endif %}
-                <button id="startButton" class="btn" disabled>Allow camera and microphone...</button>
+                <p class="alert alert-error" id="practice-error" role="alert" hidden></p>
+                <button class="btn" type="submit" id="practice-start">Set up the room</button>
+            </form>
+        </section>
+        {% elif page.state == "ready" %}
+        <section class="lobby" id="lobby">
+            <div class="preview">
+                <video id="preview-video" autoplay muted playsinline></video>
+                <p id="preview-note">Waiting for your camera</p>
             </div>
-
-            <div id="responseControls" hidden>
-                <p id="status" role="status">Ready when you are.</p>
-                <div class="answer-actions">
-                    <button id="recordButton" class="btn">Record answer</button>
-                    <button id="typeToggle" class="btn btn-secondary" type="button">Type instead</button>
+            <div class="lobby-side">
+                <div>
+                    <h1>{% if page.started %}Pick up where you left off{% else %}Check your camera and microphone{% endif %}</h1>
+                    <p>{% if page.started %}Your clock has kept running, so rejoin when you're ready.{% else %}Up to {{ page.max_questions }} questions in {{ page.minutes }} minutes. The clock starts with the first question.{% endif %}</p>
                 </div>
-                <form id="typedForm" hidden>
-                    <label for="typedAnswer" class="sr-only">Type your answer</label>
-                    <textarea id="typedAnswer" rows="3" maxlength="6000" placeholder="Type your answer..."></textarea>
-                    <button id="sendTyped" class="btn" type="submit">Send answer</button>
-                </form>
+                <div class="field">
+                    <label for="camera">Camera</label>
+                    <select id="camera" disabled></select>
+                </div>
+                <div class="field">
+                    <label for="microphone">Microphone</label>
+                    <select id="microphone" disabled></select>
+                    <div class="mic" aria-hidden="true"><i id="mic-level"></i></div>
+                    <small id="mic-note">Say something, and the bar should move.</small>
+                </div>
+                <p class="alert alert-error" id="lobby-error" role="alert" hidden></p>
+                <button class="btn btn-amber btn-lg" id="start" type="button" disabled>{% if page.started %}Rejoin interview{% else %}Start interview{% endif %}</button>
+                <small>{% if page.practice %}This is practice. Nothing here is watched, recorded or sent to anyone.{% else %}The interview runs in full screen. Leaving it {{ page.max_strikes }} times ends the interview. Your browser also notes things like an empty frame, for the hiring team to read. Video is never recorded.{% endif %}</small>
             </div>
-            <p id="setupStatus" class="muted" role="status"></p>
         </section>
 
-        <audio id="interviewerAudio"></audio>
+        <section class="room" id="room" hidden>
+            <div class="ask">
+                <div class="progress"><span id="progress">Question 1 of {{ page.max_questions }}</span><div id="progress-bars" aria-hidden="true"></div></div>
+                <h1 id="question" aria-live="polite"></h1>
+                <div class="voice" id="voice" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+            </div>
+
+            <div class="answer">
+                <p id="status" role="status"></p>
+                <p class="caption" id="caption" hidden></p>
+                <div id="typing" class="field" hidden>
+                    <label for="typed">Your answer</label>
+                    <textarea id="typed" rows="6" maxlength="6000"></textarea>
+                </div>
+                <p class="alert alert-error" id="answer-error" role="alert" hidden></p>
+                <div class="row">
+                    <button class="btn btn-amber btn-lg" id="send" type="button">Send answer</button>
+                    <button class="btn btn-ghost btn-lg" id="switch" type="button">Type instead</button>
+                    <button class="btn btn-ghost btn-lg" id="replay" type="button">Hear it again</button>
+                </div>
+            </div>
+
+            <aside class="self">
+                <video id="self-video" autoplay muted playsinline aria-label="Your camera"></video>
+                <div class="mic" aria-hidden="true"><i id="live-level"></i></div>
+                <p id="self-note" role="status"></p>
+                <button class="link-btn" id="end" type="button">End interview early</button>
+            </aside>
+        </section>
+        {% endif %}
     </main>
 
-    <script>window.ELEVATR_HANDOFF = {{ (handoff_context or {}) | tojson }};</script>
-    <script src="{{ url_for('static', filename='script.js') }}"></script>
+    <div class="cover" id="cover" role="alertdialog" aria-modal="true" aria-labelledby="cover-title" hidden>
+        <div>
+            <h2 id="cover-title"></h2>
+            <p id="cover-text"></p>
+            <div class="row">
+                <button class="btn btn-amber" id="cover-action" type="button"></button>
+                <button class="btn btn-ghost" id="cover-cancel" type="button" hidden></button>
+            </div>
+        </div>
+    </div>
+
+    <div class="doorway doors" id="doors" data-doors="{{ 'shut' if page.state in ('ended', 'missing') else 'open' }}" {% if page.state not in ('ended', 'missing') %}hidden{% endif %}>
+        <div class="door door-l" aria-hidden="true"></div>
+        <div class="door door-r" aria-hidden="true"></div>
+        <div class="door-plate"><div class="door-sign" id="plate">
+            <span class="door-lamp" aria-hidden="true"></span>
+            {% if page.state == "ended" %}
+            <h1>This interview is finished</h1>
+            <p>The room is locked and your answers are with the hiring team. You can close this tab.</p>
+            {% elif page.state == "missing" %}
+            <h1>This room isn't here</h1>
+            <p>Open it again from the link in your email.</p>
+            {% endif %}
+        </div></div>
+    </div>
+
+    <script>window.ELEVATR_ROOM = {{ page | tojson }};</script>
+    <script src="{{ url_for('static', filename='room.js') }}" defer></script>
 </body>
 </html>

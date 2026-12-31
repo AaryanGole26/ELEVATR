@@ -1,243 +1,155 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import type { InterviewEvaluation, InterviewKpi } from "@/shared/types";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { KPI_LABELS, type InterviewEvaluation, type KpiData, type TranscriptTurn } from "@/shared/types";
+
+const PAGE: [number, number] = [595, 842];
+const LEFT = 48;
+const WIDTH = PAGE[0] - LEFT * 2;
+const BOTTOM = 56;
+
+const GREEN = rgb(0.043, 0.239, 0.18);
+const INK = rgb(0.063, 0.137, 0.11);
+const SOFT = rgb(0.357, 0.427, 0.396);
+const RULE = rgb(0.804, 0.839, 0.82);
+
+/** The standard PDF fonts only cover WinAnsi and throw on anything else, such as a single emoji. */
+function printable(text: unknown) {
+  return String(text ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/[^\x20-\x7E\xA0-\xFF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/g, "");
+}
+
+type StoredResult = Partial<InterviewEvaluation> & {
+  transcript?: TranscriptTurn[];
+  submission_type?: string;
+  questions_answered?: number;
+  max_questions?: number;
+  proctor_violations?: number;
+  completion_reason?: string;
+};
 
 export async function createInterviewReportPdf(input: {
-  applicationId: string;
   pipelineTitle: string;
   candidateEmail?: string;
-  resultJson: any;
-  audience?: "hr" | "candidate";
+  completedAt: string | null;
+  resultJson: unknown;
+  audience: "hr" | "candidate";
 }) {
-  const audience = input.audience || "hr";
-  const evaluation = input.resultJson as Partial<InterviewEvaluation>;
+  const result = input.resultJson as StoredResult;
   const pdf = await PDFDocument.create();
-  let page = pdf.addPage([595, 842]);
-  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  let page: PDFPage = pdf.addPage(PAGE);
+  let y = PAGE[1] - 56;
 
-  let y = 800;
-
-  const ensureSpace = (needed: number, title?: string) => {
-    if (y >= needed) return;
-    page = pdf.addPage([595, 842]);
-    y = 800;
-    if (title) {
-      page.drawText(title, { x: 40, y, size: 10, font: bold });
-      y -= 20;
-    }
+  const room = (height: number) => {
+    if (y - height >= BOTTOM) return;
+    page = pdf.addPage(PAGE);
+    y = PAGE[1] - 56;
   };
 
-  // The standard PDF fonts only cover WinAnsi and throw on anything else, which would abort the
-  // whole report for a single emoji or non-Latin name.
-  const cleanText = (text: string) => {
-    if (!text) return "";
-    return String(text)
-      .replace(/[\r\n\t]+/g, " ")
-      .replace(/[^\x20-\x7E\xA0-\xFF\u2013\u2014\u2018\u2019\u201C\u201D\u2022\u2026]/g, "");
-  };
-
-  const drawWrappedText = (rawText: string, x: number, size: number, maxWidth: number, lineHeight: number, useBold = false, color = rgb(0, 0, 0)) => {
-    const drawFont = useBold ? bold : font;
-    const text = cleanText(rawText);
-    const words = (text || "").split(/\s+/).filter(Boolean);
+  const write = (raw: unknown, options: { x?: number; width?: number; size?: number; font?: PDFFont; color?: typeof INK; gap?: number } = {}) => {
+    const { x = LEFT, size = 10, font = regular, color = INK, gap = 0 } = options;
+    const width = options.width ?? PAGE[0] - LEFT - x;
+    const leading = size * 1.45;
     let line = "";
-
-    for (const word of words) {
-      const testLine = line ? `${line} ${word}` : word;
-      if (drawFont.widthOfTextAtSize(testLine, size) <= maxWidth) {
-        line = testLine;
-        continue;
-      }
-
-      if (line) {
-        ensureSpace(60);
-        page.drawText(line, { x, y, size, font: drawFont, color });
-        y -= lineHeight;
-      }
-      line = word;
-    }
-
-    if (line) {
-      ensureSpace(60);
-      page.drawText(line, { x, y, size, font: drawFont, color });
-      y -= lineHeight;
-    }
-  };
-
-  const drawBullets = (items: string[], x: number, maxWidth: number, lineHeight: number) => {
-    for (const item of items) {
-      const bulletText = `• ${item}`;
-      drawWrappedText(bulletText, x, 9, maxWidth, lineHeight);
-    }
-  };
-
-  // Header
-  page.drawRectangle({
-    x: 0,
-    y: 770,
-    width: 595,
-    height: 72,
-    color: rgb(0.04, 0.43, 1) // Elevatr Blue
-  });
-
-  page.drawText("ELEVATR Interview Report", {
-    x: 40,
-    y: 800,
-    size: 24,
-    font: bold,
-    color: rgb(1, 1, 1)
-  });
-
-  y = 740;
-
-  // Candidate Info Section
-  page.drawText(audience === "hr" ? "Candidate Information" : "Interview Summary", { x: 40, y, size: 14, font: bold });
-  y -= 25;
-  const info = [
-    `Email: ${cleanText(input.candidateEmail || "") || "Guest User"}`,
-    `Pipeline: ${cleanText(input.pipelineTitle)}`,
-    `Application ID: ${input.applicationId.slice(0, 8)}...`,
-    `Interview Date: ${new Date().toLocaleDateString()}`
-  ];
-
-  for (const line of info) {
-    page.drawText(line, { x: 40, y, size: 10, font });
-    y -= 15;
-  }
-
-  y -= 15;
-
-  if (audience === "candidate") {
-    page.drawText("Your Interview Report", { x: 40, y, size: 12, font: bold });
-    y -= 15;
-    drawWrappedText(
-      "Below is your complete interview evaluation including your score, feedback, strengths, areas for improvement, and the full transcript of your conversation. Use this for your personal records and future reference.",
-      40,
-      9,
-      515,
-      12,
-      false,
-      rgb(0.35, 0.35, 0.35)
-    );
-    y -= 10;
-  }
-
-  // Overall Score Section
-  if (typeof evaluation.overallScore !== "number") {
-    page.drawText("Evaluation pending", { x: 40, y, size: 14, font: bold });
-    y -= 18;
-    page.drawText("The interview was recorded. The AI evaluation will be added when it completes.", { x: 40, y, size: 10, font });
-    y -= 30;
-  } else {
-    page.drawText("Overall Evaluation Score", { x: 40, y, size: 14, font: bold });
-    y -= 30;
-    
-    // Draw score bar background
-    page.drawRectangle({ x: 40, y, width: 200, height: 20, color: rgb(0.9, 0.9, 0.9) });
-    
-    // Draw score bar
-    const scoreVal = Math.max(0, Math.min(100, evaluation.overallScore));
-    const scoreColor = scoreVal >= 70 ? rgb(0.1, 0.7, 0.3) : rgb(0.9, 0.4, 0.1);
-    page.drawRectangle({ x: 40, y, width: (scoreVal / 100) * 200, height: 20, color: scoreColor });
-    
-    page.drawText(`${scoreVal}/100`, { x: 250, y: y + 5, size: 12, font: bold });
-    y -= 40;
-  }
-
-  // KPI Breakdown - show to all audiences
-  if (evaluation.kpis && Object.keys(evaluation.kpis).length > 0) {
-    page.drawText("KPI Breakdown", { x: 40, y, size: 14, font: bold });
-    y -= 25;
-
-    const kpiLabels: Record<string, string> = {
-      confidence: "Confidence",
-      clarity: "Clarity of Thought",
-      technical: "Technical Proficiency",
-      communication: "Communication Skills",
-      culture_fit: "Culture Fit"
+    const flush = () => {
+      if (!line) return;
+      room(leading);
+      page.drawText(line, { x, y: y - size, size, font, color });
+      y -= leading;
+      line = "";
     };
-
-    for (const [key, data] of Object.entries(evaluation.kpis)) {
-      ensureSpace(80, "KPI Breakdown (continued)");
-      const label = kpiLabels[key] || key;
-      page.drawText(label, { x: 40, y, size: 10, font });
-
-      page.drawRectangle({ x: 160, y: y - 2, width: 100, height: 10, color: rgb(0.9, 0.9, 0.9) });
-      const kpiScore = Math.max(0, Math.min(100, (data as any).score || 0));
-      page.drawRectangle({ x: 160, y: y - 2, width: (kpiScore / 100) * 100, height: 10, color: rgb(0.04, 0.43, 1) });
-
-      page.drawText(`${kpiScore}%`, { x: 270, y, size: 9, font });
-
-      const feedback = cleanText((data as any).feedback || "");
-      page.drawText(feedback.slice(0, 80) + (feedback.length > 80 ? "..." : ""), {
-        x: 310,
-        y,
-        size: 8,
-        font,
-        color: rgb(0.4, 0.4, 0.4)
-      });
-
-      y -= 20;
-    }
-  }
-
-  y -= 20;
-
-  // Strengths & Weaknesses
-  if (evaluation.strengths?.length || evaluation.weaknesses?.length) {
-    ensureSpace(120);
-    const startY = y;
-    if (evaluation.strengths) {
-      page.drawText("Key Strengths", { x: 40, y, size: 12, font: bold });
-      y -= 15;
-      evaluation.strengths.slice(0, 4).forEach((s) => drawWrappedText(`\u2022 ${s}`, 45, 9, 235, 12));
-    }
-    
-    // Check if we need to reset Y for weaknesses if they're side-by-side
-    const strengthsEndY = y;
-    y = startY;
-    if (evaluation.weaknesses) {
-      page.drawText("Areas for Improvement", { x: 300, y, size: 12, font: bold });
-      y -= 15;
-      evaluation.weaknesses.slice(0, 4).forEach((w) => drawWrappedText(`\u2022 ${w}`, 305, 9, 250, 12));
-    }
-    y = Math.min(strengthsEndY, y) - 20;
-  }
-
-  // Summary
-  if (evaluation.summary) {
-    ensureSpace(100, "Executive Summary");
-    page.drawText("Executive Summary", { x: 40, y, size: 12, font: bold });
-    y -= 15;
-    drawWrappedText(evaluation.summary, 40, 9, 515, 12);
-    y -= 20;
-  }
-
-  // Full Interview Transcript - show to all audiences
-  if (evaluation.transcript) {
-    ensureSpace(100, "Full Interview Transcript");
-    page.drawText("Full Interview Transcript", { x: 40, y, size: 12, font: bold });
-    y -= 20;
-
-    if (Array.isArray(evaluation.transcript)) {
-      for (const turn of evaluation.transcript) {
-        ensureSpace(90, "Transcript (continued)");
-
-        const roleLabel = turn.role === "interviewer" ? "AI:" : "Candidate:";
-        page.drawText(roleLabel, { x: 40, y, size: 9, font: bold });
-
-        drawWrappedText(turn.text || "", 100, 9, 430, 11);
-        y -= 5;
+    for (let word of printable(raw).split(/\s+/).filter(Boolean)) {
+      // A single word wider than the column, such as a long URL, is broken across lines.
+      while (font.widthOfTextAtSize(word, size) > width) {
+        flush();
+        let fit = word.length;
+        while (fit > 1 && font.widthOfTextAtSize(word.slice(0, fit), size) > width) fit -= 1;
+        line = word.slice(0, fit);
+        word = word.slice(fit);
+        flush();
       }
-    } else if (typeof evaluation.transcript === 'string') {
-      const lines = (evaluation.transcript as string).split('\n');
-      for (const line of lines) {
-        ensureSpace(90, "Transcript (continued)");
-        drawWrappedText(line, 40, 9, 490, 11);
-        y -= 5;
-      }
+      const next = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(next, size) > width) flush();
+      line = line ? `${line} ${word}` : word;
+    }
+    flush();
+    y -= gap;
+  };
+
+  const heading = (text: string) => {
+    room(60);
+    y -= 14;
+    page.drawLine({ start: { x: LEFT, y }, end: { x: LEFT + WIDTH, y }, thickness: 0.75, color: RULE });
+    y -= 14;
+    write(text, { size: 13, font: bold, color: GREEN, gap: 4 });
+  };
+
+  write(input.pipelineTitle, { size: 20, font: bold, color: GREEN, gap: 2 });
+  write(input.audience === "hr" ? `Interview report for ${printable(input.candidateEmail) || "candidate"}` : "Your interview report", { size: 11, color: SOFT });
+  const when = new Intl.DateTimeFormat("en-GB", { dateStyle: "long" }).format(input.completedAt ? new Date(input.completedAt) : new Date());
+  write(
+    `${result.submission_type === "written" ? "Written" : "Video"} interview, ${when}. ${result.questions_answered ?? 0} of ${result.max_questions ?? 0} questions answered.`,
+    { color: SOFT }
+  );
+
+  if (typeof result.overallScore === "number") {
+    heading("Score");
+    room(48);
+    page.drawText(String(result.overallScore), { x: LEFT, y: y - 34, size: 40, font: bold, color: INK });
+    page.drawText("out of 100", { x: LEFT + bold.widthOfTextAtSize(String(result.overallScore), 40) + 8, y: y - 34, size: 11, font: regular, color: SOFT });
+    y -= 50;
+    write(result.summary);
+  } else {
+    heading("Not scored");
+    write(result.summary);
+  }
+
+  const kpis = Object.entries(result.kpis || {}) as Array<[string, KpiData]>;
+  if (kpis.length) {
+    heading("By area");
+    for (const [key, kpi] of kpis) {
+      room(48);
+      page.drawText(KPI_LABELS[key] || key, { x: LEFT, y: y - 10, size: 10.5, font: bold, color: INK });
+      const value = String(kpi.score);
+      page.drawText(value, { x: LEFT + WIDTH - bold.widthOfTextAtSize(value, 10.5), y: y - 10, size: 10.5, font: bold, color: INK });
+      y -= 18;
+      page.drawRectangle({ x: LEFT, y: y - 3, width: WIDTH, height: 3, color: RULE });
+      page.drawRectangle({ x: LEFT, y: y - 3, width: (Math.max(0, Math.min(100, kpi.score)) / 100) * WIDTH, height: 3, color: GREEN });
+      y -= 10;
+      write(kpi.feedback, { size: 9.5, color: SOFT });
+      if (kpi.quote) write(`\u201C${kpi.quote}\u201D`, { x: LEFT + 12, size: 9.5 });
+      y -= 8;
     }
   }
 
+  for (const [title, items] of [["What went well", result.strengths], ["What to work on", result.weaknesses]] as const) {
+    if (!items?.length) continue;
+    heading(title);
+    for (const item of items) write(`\u2022 ${item}`, { gap: 3 });
+  }
+
+  if (input.audience === "hr" && result.submission_type !== "written") {
+    heading("How the session went");
+    const strikes = result.proctor_violations ?? 0;
+    write(`${result.completion_reason || "Completed"} ${strikes ? `The candidate left the interview screen ${strikes} time${strikes === 1 ? "" : "s"}.` : "The candidate stayed on the interview screen."} This does not affect the score.`);
+  }
+
+  if (result.transcript?.length) {
+    heading("Transcript");
+    for (const turn of result.transcript) {
+      room(30);
+      write(turn.role === "candidate" ? "Candidate" : "Interviewer", { size: 9, font: bold, color: turn.role === "candidate" ? GREEN : SOFT });
+      write(turn.text, { size: 9.5, gap: 6 });
+    }
+  }
+
+  const pages = pdf.getPages();
+  pages.forEach((item, index) => {
+    item.drawText("Elevatr", { x: LEFT, y: 30, size: 8.5, font: bold, color: GREEN });
+    const label = `Page ${index + 1} of ${pages.length}`;
+    item.drawText(label, { x: LEFT + WIDTH - regular.widthOfTextAtSize(label, 8.5), y: 30, size: 8.5, font: regular, color: SOFT });
+  });
+  pdf.setTitle(printable(`Interview report: ${input.pipelineTitle}`));
   return Buffer.from(await pdf.save());
 }

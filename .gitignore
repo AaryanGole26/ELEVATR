@@ -59,7 +59,6 @@ yarn-error.log*
 .pnp
 .pnp.js
 bun.lockb
-package-lock.json
 
 # ══ Python (FastAPI + Flask) ══════════════════════════
 __pycache__/
@@ -135,12 +134,9 @@ __pypackages__/
 *.sublime-project
 *.sublime-workspace
 
-# ══ Supabase local dev ════════════════════════════════
-.supabase/
-supabase/.temp/
-
-# ══ Deployment / hosting configs (not needed) ═════════
-vercel.json
+# ══ Deployment / hosting ══════════════════════════════
+# Built from Client Side/ai-skill-analyzer-main by scripts/build-live.js
+public/tools/
 netlify.toml
 Client Side/ai-skill-analyzer-main/public/_redirects
 Client Side/ai-skill-analyzer-main/public/.htaccess
@@ -176,6 +172,7 @@ generate_pdfs.py
 
 # Generated at runtime by the interview service; contains interview content
 ai-video-interviewer/static/audio/
+ai-video-interviewer/data/
 
 # Local Supabase state and end-to-end test output
 supabase/.branches/

@@ -1,0 +1,50 @@
+[
+  {
+    "name": "strong backend resume with every skill shown in a role",
+    "jd": "We are hiring a backend engineer with Python, SQL, Docker and AWS experience to build REST services.",
+    "resume": "Asha Rao\nasha@example.test\nExperience\nBackend Engineer, Acme, Jan 2021 - Dec 2023\nBuilt REST services in Python and SQL, deployed with Docker on AWS\nEducation\nB.E. Computer Science, 2020",
+    "score": 100, "matched": ["Python", "REST APIs", "SQL", "AWS", "Docker"], "missing": []
+  },
+  {
+    "name": "skills that are only listed earn less than skills that are shown",
+    "jd": "Requirements:\nPython, SQL, Docker",
+    "resume": "Sam\nSkills\nPython, SQL, Docker",
+    "score": 75, "matched": ["Python", "SQL", "Docker"], "missing": []
+  },
+  {
+    "name": "nice-to-have skills weigh less than required ones",
+    "jd": "Requirements:\nStrong Python and PostgreSQL\nNice to have:\nKubernetes, Terraform",
+    "resume": "Lee\nProjects\nWrote a Python service backed by PostgreSQL for 200 daily users",
+    "score": 71, "matched": ["Python", "PostgreSQL"], "missing": ["Kubernetes", "Terraform"]
+  },
+  {
+    "name": "everyday words are not skills",
+    "jd": "Requirements:\nGo, C, Express, REST APIs",
+    "resume": "Kim\nExperience\nI express ideas well and go above and beyond at the restaurant to get the rest of the job done",
+    "score": 0, "matched": [], "missing": ["C", "Go", "Express", "REST APIs"]
+  },
+  {
+    "name": "aliases count as the same skill",
+    "jd": "Requirements:\nKubernetes, PostgreSQL, Machine learning, Go",
+    "resume": "Ana\nSkills\nk8s, postgres, ML, Python, Go and Rust",
+    "score": 75, "matched": ["Go", "PostgreSQL", "Kubernetes", "Machine learning"], "missing": []
+  },
+  {
+    "name": "a non-technical role is scored on the description's own words",
+    "jd": "Seeking a pastry chef skilled in French baking, menu planning and kitchen management.",
+    "resume": "Sam Lee\nPastry chef with ten years of experience in French baking and menu planning.",
+    "score": 75, "matched": ["pastry", "chef", "french", "baking", "menu", "planning"], "missing": ["kitchen", "management"]
+  },
+  {
+    "name": "overlapping jobs are merged and years count towards the score",
+    "jd": "Requirements:\n5+ years with Java, SQL and Docker",
+    "resume": "Raj\nExperience\nEngineer, One, 01/2020 - 12/2021\nShipped Java and SQL services with Docker to production\nConsultant, Two, June 2021 - December 2021\nAdvised on delivery",
+    "score": 91, "years": 2, "matched": ["Java", "SQL", "Docker"], "missing": []
+  },
+  {
+    "name": "an unrelated resume scores zero",
+    "jd": "Requirements:\nReact, TypeScript, CSS",
+    "resume": "Sam Lee\nPastry chef with ten years of experience in French baking and menu planning.",
+    "score": 0, "matched": [], "missing": ["TypeScript", "React", "CSS"]
+  }
+]

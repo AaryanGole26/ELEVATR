@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/shared/auth-context';
-import { LoadingState } from '@/shared/components/ui';
+import { Loading } from '@/shared/components/ui';
 import type { UserRole } from '@/shared/types';
 
 interface AuthGuardProps {
@@ -28,7 +28,7 @@ export function AuthGuard({ children, requiredRole }: AuthGuardProps) {
   }, [user, role, loading, roleAllowed, router, pathname]);
 
   if (loading || !user || !roleAllowed) {
-    return <LoadingState />;
+    return <Loading />;
   }
 
   return <>{children}</>;

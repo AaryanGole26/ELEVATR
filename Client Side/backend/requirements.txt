@@ -1,18 +1,11 @@
-# Resume API (FastAPI). Also needs the spaCy model: python -m spacy download en_core_web_md
-fastapi
-uvicorn[standard]
-python-multipart
-pydantic
-python-dotenv
-requests
-beautifulsoup4
-google-genai
-spacy
-reportlab
-PyMuPDF
-PyPDF2
-python-docx
-docx2txt
-# Optional: reads job listings from pages that need JavaScript
-selenium
-webdriver-manager
+# Resume API (FastAPI)
+beautifulsoup4>=4.12
+fastapi>=0.110
+google-genai>=2.0
+PyMuPDF>=1.24
+python-docx>=1.1
+python-dotenv>=1.0
+python-multipart>=0.0.9
+reportlab>=4.0
+requests>=2.31
+uvicorn>=0.29

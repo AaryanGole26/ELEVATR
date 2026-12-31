@@ -1,10 +1,10 @@
-import nodemailer from "nodemailer";
+import { createTransport, type Transporter } from "nodemailer";
 import { env } from "@/shared/env";
 
-let transporter: nodemailer.Transporter | null = null;
+let transporter: Transporter | null = null;
 
 function getTransporter() {
-  transporter ??= nodemailer.createTransport({
+  transporter ??= createTransport({
     service: "gmail",
     auth: { user: env.gmailUser, pass: env.gmailAppPassword }
   });
@@ -15,17 +15,18 @@ export function isEmailConfigured() {
   return !!env.gmailUser && !!env.gmailAppPassword;
 }
 
-export async function sendEmail(params: { to: string; subject: string; html: string }) {
+export async function sendEmail(params: { to: string; subject: string; html: string; ics?: string }) {
   if (!isEmailConfigured()) {
     return { skipped: true as const, reason: "GMAIL_USER / GMAIL_APP_PASSWORD are not configured" };
   }
 
   try {
     const response = await getTransporter().sendMail({
-      from: `ELEVATR Hiring <${env.gmailUser}>`,
+      from: `Elevatr <${env.gmailUser}>`,
       to: params.to,
       subject: params.subject.replace(/[\r\n]+/g, " "),
-      html: params.html
+      html: params.html,
+      ...(params.ics ? { attachments: [{ filename: "interview.ics", content: params.ics, contentType: "text/calendar; charset=utf-8" }] } : {})
     });
     return { skipped: false as const, messageId: response.messageId as string };
   } catch (error) {

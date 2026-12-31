@@ -1,17 +1,55 @@
-# ELEVATR platform audit
+# Elevatr platform audit
 
-Audit date: 2026-11-04. Covers the Next.js app (HR and candidate portal), the resume module (Vite and FastAPI) and the AI interview service (Flask).
+Last updated 1 January 2027.
 
-## State before the audit
+## What changed in January 2027
 
-The platform could not run end to end:
+The Supabase project was gone, so Elevatr no longer depends on Supabase.
 
-- The production build failed on a syntax error in the HR pipeline page.
-- Candidates could not apply: every role showed "Position Closed", and the apply page was blocked by row-level security.
-- The interview service exited at startup because the third-party Hugging Face Space it depended on is down.
-- AI evaluation and the chatbot called model versions that providers no longer offer.
+- **Database:** any Postgres, through plain SQL. `npm run db:apply` no longer needs `psql`.
+- **Accounts:** Better Auth, stored in the same database. The browser has no direct access to any data.
+- **Files:** resumes and reports are stored next to the rows they belong to, and sent only after an access check. Deleting a candidate always deletes their files.
+- **Invited candidates:** if someone else has registered a candidate's address but never confirmed it, the candidate still gets a link to set their own password, which locks the other person out.
+- **Interviews in progress** are kept in the same database, so they survive hosts that wipe the disk.
+- **Upload limit:** 4 MB per resume, because hosts refuse larger requests. Batches are sent in several parts.
+- **Google's daily quota:** questions and resume suggestions use a lighter model with a larger free quota.
 
-## Security issues fixed
+The November table below describes fixes made in the Supabase version. The protections still hold, but some of the mechanisms it names are gone.
+
+## What changed in December 2026
+
+**Interviews**
+
+| Problem | Now |
+|---|---|
+| Opening the link again started a brand-new interview | One room per interview. Coming back rejoins the same question on the same clock |
+| Nothing stopped a finished interview being reopened | Locked in the app and by a database trigger. A retake has to be offered by the recruiter |
+| No scheduling, only a 72-hour link | Booked slots with calendar invites. They can be moved or cancelled |
+| Interviews lived in memory, so a restart lost them | Kept on disk until delivered, then the personal data is wiped |
+| Abandoned interviews stayed open forever | Closed and delivered automatically, with whatever was answered |
+| A result was refused if the link had expired mid-interview | Accepted, because the link's expiry only limits starting |
+| Speech recognition stopped after about a minute | Restarts by itself. Answers can also be typed |
+| Pressing Tab, or a browser that refused full screen, could count as cheating | Only really leaving the screen counts |
+| Candidates waited while the AI scored them | Saved at once, scored afterwards |
+
+**Resume screening and tools**
+
+| Problem | Now |
+|---|---|
+| Results contained mock data, a random "ATS score" and invented experience scores | Every number comes from the resume, with the line that supports it |
+| The candidate's score and the recruiter's score came from different code | Same method, tested against the same cases |
+| The resume builder inserted a made-up summary and phone number, and the "AI" option added random verbs | Only what the person wrote. AI rewrites with a number that wasn't in the original are dropped |
+| PDF export needed LaTeX and produced a placeholder without it | Built in |
+| Job links used a headless browser with bot detection turned off | Reads the listing data that sites publish. If a site blocks it, the person pastes the text |
+
+**Platform**
+
+- Next.js 14 had critical advisories with no fix in that version. Now on Next.js 16, with no known vulnerabilities in production packages on 31 December 2026.
+- The default Gemini model is now `gemini-3.8-flash`. Google only serves 2.5 Flash to accounts that already used it.
+- A signed-in recruiter was logged out after 15 idle minutes, even with another tab active. Now 60, counted across tabs.
+- Five unused API routes and the old test script were removed.
+
+## Security issues fixed in November 2026
 
 | Severity | Issue | Fix |
 |---|---|---|
@@ -34,76 +72,25 @@ The platform could not run end to end:
 | Medium | Stored XSS in the interview chat, and HTML injection in emails | Text rendering. All email content escaped |
 | Low | Debug endpoint, wildcard CORS on the resume API, missing security headers | Removed or set |
 
-## Functional bugs fixed
-
-**Data integrity**
-- Next.js cached database reads inside server routes in production, so interview status could stay stale indefinitely. Database clients now opt out of the fetch cache, and per-user GET routes are marked dynamic.
-- `schema.sql` lacked columns the code requires, so a fresh database could not run the app. Migration 003 adds them, plus a status constraint, a uniqueness rule, foreign-key indexes and an auth trigger.
-- `public.users` rows could fail to exist for new accounts, which later broke pipeline creation. A database trigger now creates them, and existing accounts are backfilled.
-
-**HR**
-- "AI Eval" called endpoints that don't exist or returned no evaluation. It now uses one shared modal and the details route.
-- Closing a position was disabled, and the pipelines API always reported it as open. It now works, and closed roles stop accepting applicants.
-- Notify re-invited candidates who had finished and crashed on a second interview row. It now moves each candidate to the correct stage and skips anyone already told.
-- "Reject" in AI mode rejected candidates above the cutoff instead of below it.
-- `/api/stats` reported status emails as sent regardless of what happened. It now reflects actual delivery.
-- Reprocess crashed on an undefined variable after already writing its changes.
-
-**Screening and resumes**
-- Every resume for a non-technical role scored 0. Skills also matched inside other words ("rest" in "restaurant").
-- `pdf-parse` shipped a 2017 PDF engine that failed intermittently on valid modern PDFs. Replaced with `pdfjs-dist`.
-- PDF report generation aborted on a single emoji or non-Latin character.
-- The resume API crashed on startup when no Gemini key was set, and its import stubs could silently return fake results.
-
-**Interview**
-- Candidates could be mixed up: all interviews shared one upstream conversation and fixed temp filenames. Sessions and temp files are now isolated.
-- If AI evaluation failed, a score calculated in the browser was stored as the result. Now no score is stored, the transcript is kept, and HR can retry.
-- One alt-tab counted as three proctoring warnings and ended the interview. A low-resolution webcam could also end it. Fixed.
-- The written interview was broken and always submitted a hardcoded score of 65.
-- Evaluation now retries on provider rate limits and temporary errors.
-
-**Auth**
-- Password reset could reject valid links because a promise wasn't awaited.
-- An auth race could restore a user who had just signed out.
-- Signup defaulted new users to HR.
-
-## UI
-
-One design system (`app/globals.css`), with matching tokens in the resume tools and interview service: frosted-glass surfaces, a shared palette and type scale, and consistent buttons, forms, tables, modals and toasts. Pages that used Tailwind classes in an app without Tailwind rendered unstyled and were rebuilt. Glass falls back to solid surfaces when blur or transparency is unavailable or disabled, and motion respects reduced-motion settings.
-
-## Test evidence
-
-| Check | Result |
-|---|---|
-| Browser end-to-end suite on the production build, local Supabase, all four services | 18/18 passed |
-| Same suite with real Gemini on synthetic data (run before the set-password test was added, so 17 tests) | 17/17 passed |
-| Interview service tests | 11/11 passed |
-| Typecheck and lint | Clean |
-| Schema and migrations on a fresh database, applied twice | Clean |
-
-Run them with `supabase start`, then `npm run test:e2e` and `npm run test:service`.
-
 ## Not verified
 
-- **Real email delivery.** Email is disabled in tests so that no real messages can be sent. Template rendering and the no-email path are covered, but Gmail sending is not.
-- **Spoken answers.** Tests use typed answers and a fake camera. Browser speech recognition and the FFmpeg path were not exercised with real speech.
-- **The hosted Supabase project.** Its hostname no longer resolves, so migrations have only been run on a local database.
-- **A real deployment** behind HTTPS, under load, or on several instances.
+- **Real AI.** The December work hasn't been run against Gemini or Groq. The code paths are tested with canned replies.
+- **Real email.** Templates and calendar files are tested. Sending through Gmail isn't.
+- **Real speech and faces.** Tests type their answers and use a fake camera.
 - **Browsers other than Chromium.**
+- **The hosting setup itself.** `render.yaml` and `vercel.json` have been checked piece by piece, but not deployed yet.
 
-## Action required before launch
+## Before going live
 
-1. **Create or restore a Supabase project**, update `.env.local`, and run `SUPABASE_DB_URL=... npm run db:apply`.
-2. **Rotate these keys.** They were exposed or stored insecurely:
-   - Groq key: shipped in browser bundles under the `NEXT_PUBLIC_` name.
-   - Supabase service key: if it is the JWT hardcoded in the local `check_supabase.js`. That file is gitignored and was never committed, but it should be deleted.
-3. **Decide who can become HR.** Anyone can currently self-register as a recruiter. Access is limited to their own pipelines, but they can read the resumes of anyone who applies to a pipeline they create, and all open roles are shown to candidates. Consider an invite or approval step.
-4. **Check your Gemini quota.** A single 8-question interview hit a rate limit (HTTP 429) on the current key during testing. When that happens, questions fall back to templates and evaluation retries, then waits for HR to retry. Real traffic will need a higher limit.
-5. **Review the legal position.** AI scoring of job candidates, and video proctoring, are regulated in many places. "Select by interview score" currently needs only HR's confirmation. Review notice, consent and human-oversight requirements for your jurisdictions.
+1. **Change the passwords that were in `Note.txt`.** The file is gone, but it's still in the Git history.
+2. **Replace the Groq key** if it was ever used with a `NEXT_PUBLIC_` or `VITE_` name. Those were published to browsers.
+3. **Turn on email** with a Gmail app password. Without it, nobody has to confirm their address, so anyone can register as anyone.
+4. **Decide who can be a recruiter.** Anyone can sign up as one. They only see people who apply to their own pipelines, but open roles are shown to every candidate.
+5. **Check the law where you hire.** AI scoring and camera checks in hiring are regulated in many places, often with notice, consent and human review requirements.
 
-## Known limitations
+## Known limits
 
-- Rate limits and interview sessions are held in memory per process. Scaling beyond one instance needs a shared store such as Redis, and a restart loses interviews in progress.
-- Proctoring runs in the candidate's browser, so a determined candidate can bypass it. Treat it as a signal, not proof.
-- Interview links sent before tokens existed stop working, because migration 003 gives those interviews a new token. HR must re-send them with "Also resend".
-- The earlier untracked documents (`API_REFERENCE.md`, `ARCHITECTURE.md` and others) were left unchanged and now describe some removed behaviour.
+- Rate limits are kept in memory, so they reset on restart and aren't shared between servers.
+- The interview room must run as a single process.
+- Free Gemini keys let Google use the data to improve its products. Use a paid key before handling real candidates.
+- Screen and camera checks run in the candidate's browser, so someone determined can get around them. Treat them as a hint, not proof.

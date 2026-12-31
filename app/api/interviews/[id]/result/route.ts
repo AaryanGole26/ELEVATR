@@ -1,102 +1,95 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { supabaseAdmin } from "@/shared/supabase/admin";
-import { APIError, apiError, apiResponse, assertUuid, getClientIp, parseRequestBody, rateLimit } from "@/shared/api-utils";
-import { hasValidServiceSecret, isExpired, tokensMatch } from "@/shared/interview-security";
-import { evaluateAndStore, loadInterviewContext } from "@/shared/interviews";
+import { sql } from "@/shared/db";
+import { APIError, apiError, apiResponse, getClientIp, parseRequestBody, rateLimit } from "@/shared/api-utils";
+import { assertRoomOpen, loadByToken } from "@/shared/interview-access";
+import { hasValidServiceSecret } from "@/shared/interview-security";
+import type { TranscriptTurn } from "@/shared/types";
 
 const MAX_TRANSCRIPT_CHARS = 100_000;
 
-const resultSchema = z.object({
+const serviceSchema = z.object({
   callback_token: z.string().min(1),
-  transcript: z.string().trim().min(10, "Your response is too short.").max(MAX_TRANSCRIPT_CHARS, "Your response is too long."),
-  questions_answered: z.number().int().min(0).max(100).optional(),
-  max_questions: z.number().int().min(0).max(100).optional(),
-  active_interview_seconds: z.number().int().min(0).optional(),
-  proctor_violations: z.number().int().min(0).optional(),
-  completion_reason: z.string().max(500).optional()
+  turns: z.array(z.object({ role: z.enum(["interviewer", "candidate"]), text: z.string().max(20_000) })).max(200),
+  questions_answered: z.number().int().min(0).max(100),
+  max_questions: z.number().int().min(0).max(100),
+  active_interview_seconds: z.number().int().min(0),
+  proctor_violations: z.number().int().min(0),
+  proctor_events: z.array(z.object({ kind: z.string().max(40), at_seconds: z.number().int().min(0) })).max(200),
+  completion_reason: z.string().max(500)
+});
+
+const writtenSchema = z.object({
+  callback_token: z.string().min(1),
+  answers: z.array(z.string().trim().max(8000, "One of your answers is too long.")).min(1).max(10)
 });
 
 /**
  * POST /api/interviews/[id]/result
- * Records a finished interview. Two callers are allowed:
- *  - the interview service, authenticated by the shared secret, submitting a server-side transcript
- *  - a candidate using the written fallback, authenticated by their link token
- * Scores and decisions are never accepted from the caller. Only the evaluator produces them.
+ * Saves a finished interview and locks it. Two callers are allowed:
+ *  - the interview service, authenticated by the shared secret, with the transcript it recorded
+ *  - a candidate using the written interview, authenticated by their link token
+ * Scoring happens afterwards in /evaluate, so nobody waits on the AI to know they're done.
  */
 export async function POST(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
-    if (!rateLimit(`interview:result:${getClientIp(request)}`, 10, 60_000)) {
+    const fromService = hasValidServiceSecret(request);
+    // Every video interview reports from the service's single address, so only browsers are limited.
+    if (!fromService && !rateLimit(`interview:result:${getClientIp(request)}`, 10, 60_000)) {
       throw new APIError(429, "Too many requests. Please try again later.");
     }
 
-    const { id: interviewId } = await context.params;
-    assertUuid(interviewId, "Interview");
+    const { id } = await context.params;
+    const body = await parseRequestBody(request);
+    const { row, state, config } = await loadByToken(id, typeof body?.callback_token === "string" ? body.callback_token : "");
+    if (row.is_used) throw new APIError(409, "This interview has already been submitted.");
 
-    const parsed = resultSchema.safeParse(await parseRequestBody(request));
-    if (!parsed.success) {
-      throw new APIError(400, parsed.error.issues[0]?.message || "Invalid interview submission");
+    let base: Record<string, unknown>;
+    let turns: TranscriptTurn[];
+
+    if (fromService) {
+      const parsed = serviceSchema.safeParse(body);
+      if (!parsed.success) throw new APIError(400, "Invalid interview submission");
+      // Once started, the result is accepted however late it arrives: the link's expiry limits
+      // starting, and an outage must not cost the candidate their answers.
+      if (!row.started_at) throw new APIError(409, "This interview hasn't started.");
+      if (row.cancelled_at) throw new APIError(410, "This interview was cancelled.");
+      const { callback_token: _token, turns: sent, ...details } = parsed.data;
+      base = { submission_type: "video", ...details };
+      turns = sent;
+    } else {
+      if (state === "in_progress") throw new APIError(409, "You've already started the video interview, so please finish it there.");
+      assertRoomOpen(state);
+      const parsed = writtenSchema.safeParse(body);
+      if (!parsed.success) throw new APIError(400, parsed.error.issues[0]?.message || "Invalid interview submission");
+      const { answers } = parsed.data;
+      if (answers.join("").length < 40) throw new APIError(400, "Please write a little more before you submit.");
+      // Questions come from the saved interview. Only the answers are the candidate's.
+      const questions = config.questions.length ? config.questions : ["Tell us about your most relevant experience for this role."];
+      turns = questions.flatMap((question, index): TranscriptTurn[] => [
+        { role: "interviewer", text: question },
+        ...(answers[index] ? [{ role: "candidate" as const, text: answers[index] }] : [])
+      ]);
+      base = {
+        submission_type: "written",
+        completion_reason: "Submitted through the written interview",
+        questions_answered: questions.filter((_, index) => answers[index]).length,
+        max_questions: questions.length
+      };
     }
-    const body = parsed.data;
-    const fromService = hasValidServiceSecret(request);
+    if (JSON.stringify(turns).length > MAX_TRANSCRIPT_CHARS) throw new APIError(413, "This interview is too long to save.");
 
-    const { data: interview, error } = await supabaseAdmin
-      .from("interviews")
-      .select("id, interview_token, expires_at, is_used, applications!inner(status)")
-      .eq("id", interviewId)
-      .maybeSingle();
-
-    if (error) throw new APIError(500, "Failed to load interview", { details: error.message });
-    if (!interview || !tokensMatch(body.callback_token, interview.interview_token)) {
-      throw new APIError(404, "This interview link is not valid.");
-    }
-    if (interview.is_used) throw new APIError(409, "This interview has already been submitted.");
-    if (isExpired(interview.expires_at)) throw new APIError(410, "This interview link has expired.");
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    if ((interview.applications as any)?.status === "rejected") {
-      throw new APIError(403, "This interview link is no longer active.");
-    }
-
-    // Proctoring data can only be trusted from the service, never from the candidate's browser.
-    const base: Record<string, unknown> = fromService
-      ? {
-          submission_type: "video",
-          questions_answered: body.questions_answered ?? 0,
-          max_questions: body.max_questions ?? 0,
-          active_interview_seconds: body.active_interview_seconds ?? 0,
-          proctor_violations: body.proctor_violations ?? 0,
-          completion_reason: body.completion_reason ?? "Interview completed"
-        }
-      : { submission_type: "written", completion_reason: "Submitted through the written interview" };
-
-    // Claim the interview atomically and save the transcript first, so a double submission loses
-    // the race and a later evaluation failure can't lose the candidate's answers.
-    const { data: claimed, error: claimError } = await supabaseAdmin
-      .from("interviews")
-      .update({
-        is_used: true,
-        interview_status: "in_progress",
-        result_json: { ...base, raw_transcript: body.transcript, evaluation_status: "failed" }
-      })
-      .eq("id", interviewId)
-      .eq("is_used", false)
-      .select("id")
-      .maybeSingle();
-
-    if (claimError) throw new APIError(500, "Failed to record interview", { details: claimError.message });
+    // One atomic claim: a second submission loses the race, and from here the database locks the row.
+    const [claimed] = await sql`
+      update interviews set is_used = true, interview_status = 'completed', completed_at = now(), started_at = coalesce(started_at, now()),
+        result_json = ${{ ...base, transcript: turns, evaluation_status: "queued" }}
+      where id = ${id} and not is_used returning id`;
     if (!claimed) throw new APIError(409, "This interview has already been submitted.");
 
-    const interviewContext = await loadInterviewContext(interviewId);
+    // A candidate who already has a final decision keeps it.
+    await sql`update applications set status = 'interviewed' where id = ${row.application_id} and status not in ('selected', 'rejected')`;
 
-    try {
-      const outcome = await evaluateAndStore(interviewContext, { transcript: body.transcript, base });
-      return apiResponse(true, { evaluation_status: outcome.evaluationStatus }, "Interview recorded");
-    } catch (processingError) {
-      // The transcript is safe. Flag it for HR, who can retry from the pipeline page.
-      console.error("[Result] Processing failed:", processingError);
-      await supabaseAdmin.from("interviews").update({ interview_status: "failed" }).eq("id", interviewId);
-      return apiResponse(true, { evaluation_status: "failed" }, "Interview recorded");
-    }
+    return apiResponse(true, { evaluation_status: "queued" }, "Interview saved");
   } catch (error) {
     return apiError(error);
   }

@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { requireRole } from "@/shared/auth";
 import { APIError, apiError, apiResponse, assertUuid, getClientIp, rateLimit } from "@/shared/api-utils";
-import { evaluateAndStore, loadInterviewContext, readRawTranscript } from "@/shared/interviews";
+import { evaluateAndStore, loadInterviewContext, readTurns } from "@/shared/interviews";
 
 /**
  * POST /api/interviews/[id]/reprocess
@@ -23,18 +23,11 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const interview = await loadInterviewContext(interviewId);
     if (interview.pipeline.hr_id !== guard.user.id) throw new APIError(404, "Interview not found.");
 
-    const transcript = readRawTranscript(interview.result_json);
-    if (transcript.trim().length <= 10) {
-      throw new APIError(409, "This interview has no saved transcript to evaluate yet.");
+    if (!readTurns(interview.result_json).some((turn) => turn.role === "candidate" && turn.text.trim())) {
+      throw new APIError(409, "This interview has no saved answers to evaluate.");
     }
 
-    const stored = interview.result_json || {};
-    const base: Record<string, unknown> = {};
-    for (const key of ["submission_type", "questions_answered", "max_questions", "active_interview_seconds", "proctor_violations", "completion_reason"]) {
-      if (key in stored) base[key] = stored[key];
-    }
-
-    const outcome = await evaluateAndStore(interview, { transcript, base });
+    const outcome = await evaluateAndStore(interview);
 
     return apiResponse(
       true,

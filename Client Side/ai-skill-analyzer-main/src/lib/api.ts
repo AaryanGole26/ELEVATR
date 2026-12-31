@@ -1,147 +1,105 @@
-// Lightweight API client for ELEVATR backend
-// Endpoints:
-// - POST /analyze-resume (multipart: file, job_role, job_description?)
-// - GET  /export-pdf
+/** Client for the resume API. The types mirror "Client Side/backend/analysis.py" and "parser.py". */
 
-export type AnalysisResult = {
-  match_percentage: number;
-  matched_skills: string[];
-  missing_skills: string[];
-  recommendations: string[];
-  estimated_time_saved_minutes: number;
+export type Matched = { name: string; required: boolean; strength: "shown" | "listed"; evidence: string };
+export type Missing = { name: string; required: boolean };
+export type Check = { id: string; title: string; status: "pass" | "warn" | "fail"; detail: string };
+
+export type Analysis = {
+  match: { score: number; matched: Matched[]; missing: Missing[]; years: { required: number | null; found: number | null } };
+  readability: { score: number; checks: Check[] };
+  /** null when the AI wasn't available, so the page can say so. */
+  suggestions: {
+    rewrites: Array<{ original: string; suggestion: string; why: string }>;
+    gaps: Array<{ skill: string; step: string }>;
+  } | null;
 };
 
-export type AnalyzeResumeResponse = {
-  result: AnalysisResult;
+export type Resume = {
+  personalInfo: { name: string; email: string; phone: string; location: string; linkedin: string; github: string; website: string };
+  summary: string;
+  workExperience: Array<{ title: string; company: string; location: string; startDate: string; endDate: string; description: string }>;
+  projects: Array<{ name: string; technologies: string; url: string; endDate: string; description: string }>;
+  education: Array<{ degree: string; institution: string; startDate: string; endDate: string; gpa: string; description: string }>;
+  skills: Array<{ name: string }>;
+  certifications: Array<{ name: string; issuer: string; issueDate: string }>;
 };
 
-// Set VITE_BACKEND_URL for deployed environments. The local default only applies in development.
-const DEFAULT_BASE_URL: string =
-  import.meta.env.VITE_BACKEND_URL || (import.meta.env.DEV ? "http://127.0.0.1:8000" : "");
+export type Template = { id: string; label: string };
 
-export const getBackendBaseUrl = () => DEFAULT_BASE_URL.replace(/\/$/, "");
+// Set VITE_BACKEND_URL when deploying. The local default only applies in development.
+const BASE = (import.meta.env.VITE_BACKEND_URL || (import.meta.env.DEV ? "http://127.0.0.1:8000" : "")).replace(/\/$/, "");
+// Once deployed, the tools are part of the main site, so its pages are simply "/".
+export const MAIN_APP = (import.meta.env.VITE_MAIN_APP_URL || (import.meta.env.DEV ? "http://localhost:3000" : "")).replace(/\/$/, "");
 
-export async function analyzeResume(params: {
-  file: File;
-  jobRole: string;
-  jobDescription?: string;
-}): Promise<AnalyzeResumeResponse> {
-  const form = new FormData();
-  form.append("file", params.file);
-  form.append("job_role", params.jobRole);
-  if (params.jobDescription && params.jobDescription.trim()) {
-    form.append("job_description", params.jobDescription.trim());
-  }
+/** A free host puts the API to sleep when idle. Asking for it as the page opens hides most of the wait. */
+export const wakeApi = () => fetch(`${BASE}/`).catch(() => undefined);
 
-  const base = getBackendBaseUrl();
-  const url = base ? `${base}/analyze-resume` : "/analyze-resume";
-  
+async function request(path: string, init?: RequestInit): Promise<Response> {
+  let response: Response;
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      body: form,
-    });
+    response = await fetch(`${BASE}${path}`, init);
+  } catch {
+    throw new Error("We couldn't reach the resume service. Check your connection and try again.");
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new Error(typeof body?.error === "string" ? body.error : "Something went wrong. Please try again.");
+  }
+  return response;
+}
 
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      console.error("API Error:", res.status, text);
-      throw new Error(`Analyze failed (${res.status}): ${text || res.statusText}`);
+const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+function fileForm(file: File, fields: Record<string, string> = {}) {
+  const form = new FormData();
+  form.append("file", file);
+  Object.entries(fields).forEach(([key, value]) => form.append(key, value));
+  return { method: "POST", body: form };
+}
+
+export const analyzeResume = async (file: File, jobDescription: string): Promise<Analysis> =>
+  (await request("/analyze-resume", fileForm(file, { job_description: jobDescription }))).json();
+
+export const readJobLink = async (url: string): Promise<{ title: string; description: string }> =>
+  (await request("/extract-job", json({ url }))).json();
+
+export const exportReport = async (result: Analysis, title: string) => (await request("/export-pdf", json({ result, title }))).blob();
+
+export const listTemplates = async (): Promise<Template[]> => (await (await request("/templates")).json()).templates;
+
+export const parseResume = async (file: File): Promise<Resume> => (await (await request("/upload_resume", fileForm(file))).json()).parsed;
+
+export const renderResume = async (template: string, data: Resume, signal?: AbortSignal) =>
+  (await request("/generate_resume", { ...json({ template, data }), signal })).blob();
+
+export const askAssistant = async (messages: Array<{ role: string; content: string }>): Promise<string> =>
+  (await (await request("/chat", json({ messages }))).json()).reply;
+
+export function download(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+export const errorText = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong. Please try again.");
+
+/** Session storage can be blocked. Everything kept there is a convenience, so failures are ignored. */
+export const session = {
+  read<T>(key: string): T | null {
+    try {
+      return JSON.parse(window.sessionStorage.getItem(key) || "null");
+    } catch {
+      return null;
     }
-    return res.json();
-  } catch (error) {
-    console.error("Network Error:", error);
-    if (error instanceof TypeError && error.message.includes("Failed to fetch")) {
-      throw new Error(`Cannot connect to backend at ${url}. Please check if the backend is running.`);
+  },
+  write(key: string, value: unknown) {
+    try {
+      window.sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Carry on without it.
     }
-    throw error;
   }
-}
-
-export async function exportPdf(result: AnalysisResult): Promise<Blob> {
-  const base = getBackendBaseUrl();
-  const url = base ? `${base}/export-pdf` : "/export-pdf";
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ result, title: "Resume Analysis" }),
-  });
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Export failed (${res.status}): ${text || res.statusText}`);
-  }
-  
-  // Return the PDF as a blob
-  return res.blob();
-}
-
-// BuildCV API functions
-export async function listTemplates(): Promise<{ templates: string[] }> {
-  const base = getBackendBaseUrl();
-  const url = base ? `${base}/templates` : "/templates";
-  
-  const res = await fetch(url);
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Templates fetch failed (${res.status}): ${text || res.statusText}`);
-  }
-  
-  return res.json();
-}
-
-export async function uploadResume(file: File): Promise<any> {
-  const formData = new FormData();
-  formData.append("file", file);
-  
-  const base = getBackendBaseUrl();
-  const url = base ? `${base}/upload_resume` : "/upload_resume";
-  
-  const res = await fetch(url, {
-    method: "POST",
-    body: formData,
-  });
-  
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Upload failed (${res.status}): ${text || res.statusText}`);
-  }
-  
-  return res.json();
-}
-
-export async function generateResume(data: {
-  template: string;
-  data: any;
-  format: "pdf" | "html";
-}): Promise<Blob | string> {
-  const base = getBackendBaseUrl();
-  const url = base ? `${base}/generate_resume` : "/generate_resume";
-  
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-  
-  if (!res.ok) {
-    const text = await res.text().catch(() => "");
-    throw new Error(`Generation failed (${res.status}): ${text || res.statusText}`);
-  }
-  
-  return data.format === "pdf" ? res.blob() : res.text();
-}
-
-export async function sendChatMessage(messages: Array<{ role: string; content: string }>): Promise<string> {
-  const res = await fetch(`${getBackendBaseUrl()}/chat`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages }),
-  });
-  const data = await res.json().catch(() => null);
-  if (!res.ok) {
-    throw new Error(data?.error || "The assistant is unavailable right now.");
-  }
-  return data.reply;
-}
+};

@@ -1,0 +1,39 @@
+# The two Python services, for Render's free plan. The website itself goes on Vercel (vercel.json).
+# Values marked `sync: false` are asked for when the Blueprint is created.
+services:
+  - type: web
+    name: elevatr-room
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r ai-video-interviewer/requirements.txt
+    startCommand: cd ai-video-interviewer && python app.py
+    healthCheckPath: /health
+    buildFilter:
+      paths: [ai-video-interviewer/**]
+    envVars:
+      - { key: PYTHON_VERSION, value: "3.12.8" }
+      - { key: HOST, value: 0.0.0.0 }
+      - { key: TRUST_PROXY_HEADERS, value: "true" }
+      - { key: DATABASE_URL, sync: false }
+      - { key: INTERVIEW_SERVICE_SECRET, sync: false }
+      - { key: GEMINI_API_KEY, sync: false }
+      - { key: NEXT_PUBLIC_APP_URL, sync: false }
+
+  - type: web
+    name: elevatr-resume
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r "Client Side/backend/requirements.txt"
+    startCommand: cd "Client Side/backend" && python main.py
+    healthCheckPath: /
+    buildFilter:
+      paths: ["Client Side/backend/**"]
+    envVars:
+      - { key: PYTHON_VERSION, value: "3.12.8" }
+      - { key: HOST, value: 0.0.0.0 }
+      - { key: TRUST_PROXY_HEADERS, value: "true" }
+      - { key: GEMINI_API_KEY, sync: false }
+      - { key: GROQ_API_KEY, sync: false }
+      - { key: RESUME_API_ALLOWED_ORIGINS, sync: false }

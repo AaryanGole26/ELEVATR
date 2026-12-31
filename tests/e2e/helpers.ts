@@ -1,9 +1,19 @@
-import { execSync } from "child_process";
 import { expect, type Page } from "@playwright/test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { Client } from "pg";
 
-export function supabaseStatus(): Record<string, string> {
-  return JSON.parse(execSync("supabase status -o json", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+/** A Postgres database that these tests may wipe. */
+export const TEST_DATABASE_URL = process.env.E2E_DATABASE_URL || "postgresql://postgres:postgres@127.0.0.1:5432/elevatr_test";
+
+/** Looks at the database directly, for what no page or route should reveal. */
+export async function query(text: string, values: unknown[] = []) {
+  const client = new Client({ connectionString: TEST_DATABASE_URL });
+  await client.connect();
+  try {
+    return (await client.query(text, values)).rows;
+  } finally {
+    await client.end();
+  }
 }
 
 export async function makePdf(lines: string[]): Promise<Buffer> {
@@ -22,7 +32,7 @@ export function uniqueEmail(prefix: string) {
 
 export async function signUp(page: Page, email: string, role: "Candidate" | "Recruiter") {
   await page.goto("/signup");
-  await page.getByRole("radio", { name: new RegExp(role) }).check();
+  await page.getByRole("radio", { name: role === "Recruiter" ? /Hire someone/ : /Find a role/ }).check();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
   await page.getByLabel("Confirm password").fill(PASSWORD);

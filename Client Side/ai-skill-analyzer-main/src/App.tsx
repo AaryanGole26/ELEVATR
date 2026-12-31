@@ -1,44 +1,20 @@
-import { Toaster } from "@/components/ui/toaster";
-import { Toaster as Sonner } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { HashRouter, Routes, Route } from "react-router-dom";
-import Layout from "./components/Layout/Layout";
-import LandingPage from "./pages/LandingPage";
-import UploadPage from "./pages/UploadPage";
-import ResultsPage from "./pages/ResultsPage";
-import ContactPage from "./pages/ContactPage";
-import AboutPage from "./pages/AboutPage";
-import FeaturesPage from "./pages/FeaturesPage";
-import BuildCVPage from "./pages/BuildCVPage";
-import GetStartedPage from "./pages/GetStartedPage";
-import NotFound from "./pages/NotFound";
+import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
+import Layout from "./components/Layout";
+import BuildPage from "./pages/BuildPage";
+import CheckPage from "./pages/CheckPage";
+import ResultPage from "./pages/ResultPage";
 
-const queryClient = new QueryClient();
-
-const App = () => (
-  <QueryClientProvider client={queryClient}>
-    <TooltipProvider>
-      <Toaster />
-      <Sonner />
-      <HashRouter>
-        <Layout>
-          <Routes>
-            <Route path="/" element={<LandingPage />} />
-            <Route path="/upload" element={<UploadPage />} />
-            <Route path="/results" element={<ResultsPage />} />
-            <Route path="/buildcv" element={<BuildCVPage />} />
-            <Route path="/features" element={<FeaturesPage />} />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="/contact" element={<ContactPage />} />
-            <Route path="/get-started" element={<GetStartedPage />} />
-            {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
-            <Route path="*" element={<NotFound />} />
-          </Routes>
-        </Layout>
-      </HashRouter>
-    </TooltipProvider>
-  </QueryClientProvider>
-);
-
-export default App;
+export default function App() {
+  return (
+    <HashRouter>
+      <Layout>
+        <Routes>
+          <Route path="/upload" element={<CheckPage />} />
+          <Route path="/results" element={<ResultPage />} />
+          <Route path="/buildcv" element={<BuildPage />} />
+          <Route path="*" element={<Navigate to="/upload" replace />} />
+        </Routes>
+      </Layout>
+    </HashRouter>
+  );
+}

@@ -1,18 +1,16 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getCurrentRole, getCurrentUser } from "@/shared/auth";
-import { supabaseAdmin } from "@/shared/supabase/admin";
-import { APIError, apiError, assertUuid, getClientIp, rateLimit } from "@/shared/api-utils";
-import { loadInterviewContext, reportPath } from "@/shared/interviews";
+import { NextRequest } from "next/server";
+import { getCurrentUser } from "@/shared/auth";
+import { sql } from "@/shared/db";
+import { APIError, apiError, assertUuid, getClientIp, pdfResponse, rateLimit } from "@/shared/api-utils";
+import { loadInterviewContext } from "@/shared/interviews";
 
 // Per-user data: never pre-render or cache this route.
 export const dynamic = "force-dynamic";
 
-const SIGNED_URL_SECONDS = 300;
-
 /**
  * GET /api/interviews/[id]/report?audience=hr|candidate
- * Redirects to a short-lived signed URL. HR can open either version for their own pipelines;
- * candidates can only open the candidate version of their own interview.
+ * HR can open either version for their own pipelines. Candidates can only open the candidate
+ * version of their own interview.
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
@@ -28,22 +26,16 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
 
     const audience = request.nextUrl.searchParams.get("audience") === "hr" ? "hr" : "candidate";
     const interview = await loadInterviewContext(interviewId);
-    const role = await getCurrentRole(user);
-
-    const isOwningHr = role === "hr" && interview.pipeline.hr_id === user.id;
-    const isCandidate = interview.application.candidate_id === user.id;
+    const isOwningHr = user.role === "hr" && interview.pipeline.hr_id === user.id;
+    const isCandidate = interview.candidate_id === user.id;
     if (!(isOwningHr || (isCandidate && audience === "candidate"))) {
       // The same response as a missing report, so report ids can't be probed.
       throw new APIError(404, "Report not found.");
     }
 
-    const { data, error } = await supabaseAdmin.storage
-      .from("reports")
-      .createSignedUrl(reportPath(interviewId, audience), SIGNED_URL_SECONDS);
-
-    if (error || !data?.signedUrl) throw new APIError(404, "This report is not available yet.");
-
-    return NextResponse.redirect(data.signedUrl);
+    const [file] = await sql<{ content: Buffer }>`select content from report_files where interview_id = ${interviewId} and audience = ${audience}`;
+    if (!file) throw new APIError(404, "This report is not available yet.");
+    return pdfResponse(file.content, "interview-report.pdf");
   } catch (error) {
     return apiError(error);
   }

@@ -1,13 +1,12 @@
 import Link from "next/link";
+import { Notice } from "@/shared/components/ui";
 
 export default function NotFound() {
   return (
-    <div className="focus-page">
-      <div className="card focus-card center">
-        <h1>Page not found</h1>
-        <p className="form-subtitle">The page you&apos;re looking for doesn&apos;t exist or has moved.</p>
-        <Link className="btn" href="/">Back to home</Link>
-      </div>
+    <div className="shell">
+      <Notice title="There's nothing at this address" action={<Link className="btn" href="/">Go to the home page</Link>}>
+        <p>The link may be mistyped, or the page may have moved.</p>
+      </Notice>
     </div>
   );
 }
